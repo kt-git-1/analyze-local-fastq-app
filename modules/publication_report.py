@@ -42,6 +42,11 @@ STATUS_LABELS = {
     "missing_data": "データ不足",
     "true": "はい",
     "false": "いいえ",
+    "stable": "安定",
+    "partly_stable": "一部安定",
+    "changed": "変化あり",
+    "high_missingness": "高欠損",
+    "low_coverage": "低coverage",
 }
 
 
@@ -68,6 +73,10 @@ COLUMN_LABELS = {
     "kept_at_recommended": "候補値で残る数",
     "target_min_keep": "目標数",
     "basis": "根拠",
+    "called_sites": "callable site数",
+    "total_sites": "総site数",
+    "missing_rate": "欠損率",
+    "reason": "理由",
 }
 
 
@@ -96,11 +105,19 @@ METRIC_LABELS = {
     "standard_vs_transversion_PC2_explained": "通常PCA/transversion-only PCAのPC2説明分散",
     "standard_vs_transversion_PC3_explained": "通常PCA/transversion-only PCAのPC3説明分散",
     "standard_vs_transversion_PC4_explained": "通常PCA/transversion-only PCAのPC4説明分散",
+    "standard_vs_transversion_shared_samples": "通常PCA/transversion-only PCAの共有サンプル数",
+    "standard_vs_transversion_PC1_correlation": "通常PCA/transversion-only PCAのPC1座標相関",
+    "standard_vs_transversion_PC2_correlation": "通常PCA/transversion-only PCAのPC2座標相関",
+    "transversion_stability_judgement": "transversion-only PCA安定性判定",
+    "pca_removed_samples": "PCA除外サンプル",
+    "qc_outlier_samples": "QC注意サンプル",
 }
 
 
 def _display_value(value: object) -> str:
     text = str(value)
+    if "," in text:
+        return ", ".join(STATUS_LABELS.get(part.strip(), part.strip()) for part in text.split(","))
     return STATUS_LABELS.get(text, text)
 
 
@@ -140,6 +157,8 @@ class ReportPaths:
     sample_qc: Path
     pca_interpretation: Path
     pca_threshold_recommendations: Path
+    pca_removed_samples: Path
+    qc_outliers: Path
     figure_captions: Path
     manuscript_text: Path
 
@@ -482,6 +501,66 @@ def _pca_metrics(cohort_dir: Path) -> Dict[str, object]:
     return metrics
 
 
+def _read_pca_score_map(path: Path) -> Dict[str, Dict[str, float]]:
+    rows = _read_tsv(path)
+    output: Dict[str, Dict[str, float]] = {}
+    for row in rows:
+        sample = row.get("sample")
+        if not sample:
+            continue
+        values: Dict[str, float] = {}
+        for component in ("PC1", "PC2", "PC3", "PC4"):
+            value = _to_float(row.get(component))
+            if value is not None:
+                values[component] = value
+        output[sample] = values
+    return output
+
+
+def _pearson_abs(left: List[float], right: List[float]) -> Optional[float]:
+    if len(left) < 3 or len(left) != len(right):
+        return None
+    left_mean = sum(left) / len(left)
+    right_mean = sum(right) / len(right)
+    numerator = sum((x - left_mean) * (y - right_mean) for x, y in zip(left, right))
+    left_var = sum((x - left_mean) ** 2 for x in left)
+    right_var = sum((y - right_mean) ** 2 for y in right)
+    if left_var <= 0 or right_var <= 0:
+        return None
+    return abs(numerator / ((left_var * right_var) ** 0.5))
+
+
+def _transversion_score_stability(cohort_dir: Path, transversion_dir: Path) -> Dict[str, object]:
+    standard_scores = _read_pca_score_map(cohort_dir / "pca" / "pca_scores.tsv")
+    transversion_scores = _read_pca_score_map(transversion_dir / "pca" / "pca_scores.tsv")
+    shared = sorted(set(standard_scores).intersection(transversion_scores))
+    output: Dict[str, object] = {"shared_samples": len(shared)}
+    for component in ("PC1", "PC2"):
+        left = []
+        right = []
+        for sample in shared:
+            if component in standard_scores[sample] and component in transversion_scores[sample]:
+                left.append(standard_scores[sample][component])
+                right.append(transversion_scores[sample][component])
+        output[component.lower() + "_correlation"] = _pearson_abs(left, right)
+    pc1 = output.get("pc1_correlation")
+    pc2 = output.get("pc2_correlation")
+    correlations = [value for value in (pc1, pc2) if isinstance(value, float)]
+    if not correlations:
+        output["judgement"] = "missing_data"
+        output["interpretation"] = "共有サンプルのPCA座標が不足しているため、通常PCAとの安定性は判定できません。"
+    elif min(correlations) >= 0.70:
+        output["judgement"] = "stable"
+        output["interpretation"] = "PC1/PC2の座標相関が高く、主要な分離はtransversion-onlyでも概ね維持されています。"
+    elif max(correlations) >= 0.70:
+        output["judgement"] = "partly_stable"
+        output["interpretation"] = "一部の主成分は維持されていますが、通常PCAとの差もあるためdamageや欠損の影響確認が必要です。"
+    else:
+        output["judgement"] = "changed"
+        output["interpretation"] = "transversion-onlyでPCA配置が大きく変わるため、通常PCAの分離はdamageや低coverageの影響を受けている可能性があります。"
+    return output
+
+
 def _matrix_missingness(matrix_path: Path) -> Tuple[List[float], List[float]]:
     if not matrix_path.exists():
         return [], []
@@ -739,6 +818,31 @@ def _transversion_comparison(cohort_dir: Path) -> List[Dict[str, object]]:
                     "interpretation": "通常PCA / transversion-only PCA の説明分散比較",
                 }
             )
+    stability = _transversion_score_stability(cohort_dir, transversion_dir)
+    rows.extend(
+        [
+            {
+                "metric": "standard_vs_transversion_shared_samples",
+                "value": stability.get("shared_samples", 0),
+                "interpretation": "通常PCAとtransversion-only PCAの両方に含まれるサンプル数",
+            },
+            {
+                "metric": "standard_vs_transversion_PC1_correlation",
+                "value": _format_number(stability.get("pc1_correlation"), 3),
+                "interpretation": "共有サンプルにおけるPC1座標の絶対相関。符号反転の可能性があるため絶対値で評価する。",
+            },
+            {
+                "metric": "standard_vs_transversion_PC2_correlation",
+                "value": _format_number(stability.get("pc2_correlation"), 3),
+                "interpretation": "共有サンプルにおけるPC2座標の絶対相関。符号反転の可能性があるため絶対値で評価する。",
+            },
+            {
+                "metric": "transversion_stability_judgement",
+                "value": stability.get("judgement", "missing_data"),
+                "interpretation": stability.get("interpretation", ""),
+            },
+        ]
+    )
     return rows
 
 
@@ -1134,6 +1238,46 @@ def _html_table(rows: List[Dict[str, object]], columns: List[str], limit: int = 
     return "<table><thead><tr>%s</tr></thead><tbody>%s</tbody></table>" % (header, "".join(body_rows))
 
 
+def _pca_removed_sample_rows(cohort_dir: Path) -> List[Dict[str, object]]:
+    rows = []
+    for row in _read_tsv(cohort_dir / "pca_removed_samples.tsv"):
+        missing = _to_float(row.get("missing_rate"))
+        rows.append(
+            {
+                "sample": row.get("sample", ""),
+                "called_sites": row.get("called_sites", ""),
+                "total_sites": row.get("total_sites", ""),
+                "missing_rate": _format_percent(missing * 100.0, 2) if missing is not None else "",
+                "reason": row.get("reason", ""),
+            }
+        )
+    return rows
+
+
+def _qc_outlier_rows(sample_publication_rows: List[Dict[str, object]]) -> List[Dict[str, object]]:
+    rows = []
+    for row in sample_publication_rows:
+        coverage = _to_float(row.get("mean_coverage"))
+        missing = _to_float(row.get("pca_missing_rate"))
+        reasons = []
+        if coverage is not None and coverage <= 0.10:
+            reasons.append("low_coverage")
+        if missing is not None and missing >= 0.90:
+            reasons.append("high_missingness")
+        if not reasons:
+            continue
+        rows.append(
+            {
+                "sample": row.get("sample", ""),
+                "mean_coverage": row.get("mean_coverage", ""),
+                "pca_missing_rate": _format_percent(missing * 100.0, 2) if missing is not None else "",
+                "publication_quality": row.get("publication_quality", ""),
+                "reason": ", ".join(reasons),
+            }
+        )
+    return rows
+
+
 def _figure_html(figures: List[Dict[str, str]], report_dir: Path) -> str:
     blocks = []
     for item in figures:
@@ -1218,6 +1362,8 @@ def _write_html_report(
     sample_publication_rows: List[Dict[str, object]],
     pca_interpretation_rows: List[Dict[str, object]],
     threshold_rows: List[Dict[str, object]],
+    removed_sample_rows: List[Dict[str, object]],
+    qc_outlier_rows: List[Dict[str, object]],
     figures: List[Dict[str, str]],
     report_dir: Path,
 ) -> Path:
@@ -1264,7 +1410,9 @@ def _write_html_report(
       <li><a href="#conclusion">結論</a></li>
       <li><a href="#summary">主要指標</a></li>
       <li><a href="#sample-qc">サンプル品質評価</a></li>
+      <li><a href="#qc-outliers">QC注意サンプル</a></li>
       <li><a href="#population-genetics">集団遺伝学的評価</a></li>
+      <li><a href="#pca-removed">PCA除外サンプル</a></li>
       <li><a href="#pca-thresholds">PCA欠損率パラメータ提案</a></li>
       <li><a href="#analysis-figures">解析図</a></li>
     </ol>
@@ -1286,8 +1434,16 @@ def _write_html_report(
   <p class="note">PDF本文では主要列のみ表示します。damage指標、insert size、詳細QCメモを含む全列は supplements/sample_publication_qc.tsv を確認してください。</p>
   {sample_table}
 
+  <h2 id="qc-outliers">QC注意サンプル</h2>
+  <p class="note">低coverageまたはPCA欠損率が高いサンプルだけを抜き出しています。PCA上の外れ値と一致する場合は、低品質由来の分離に注意してください。</p>
+  {qc_outlier_table}
+
   <h2 id="population-genetics">集団遺伝学的評価</h2>
   {pca_table}
+
+  <h2 id="pca-removed">PCA除外サンプル</h2>
+  <p class="note">PCA matrix QC filterで除外されたサンプルです。欠損率閾値やcallable site数を確認してください。</p>
+  {removed_sample_table}
 
   <h2 id="pca-thresholds">PCA欠損率パラメータ提案</h2>
   <p class="note">現在の `--pca-max-sample-missing` と `--pca-max-site-missing` が妥当か、欠損率分布から候補値を提案します。最終判断ではcoverage、damage、解析目的も併せて確認してください。</p>
@@ -1320,6 +1476,16 @@ def _write_html_report(
             ],
         ),
         pca_table=_html_table(pca_interpretation_rows, ["metric", "value", "interpretation"], limit=50),
+        qc_outlier_table=_html_table(
+            qc_outlier_rows,
+            ["sample", "mean_coverage", "pca_missing_rate", "publication_quality", "reason"],
+            limit=20,
+        ),
+        removed_sample_table=_html_table(
+            removed_sample_rows,
+            ["sample", "called_sites", "total_sites", "missing_rate", "reason"],
+            limit=20,
+        ),
         threshold_table=_html_table(
             threshold_rows,
             ["parameter", "current_value", "recommended_value", "action", "kept_at_recommended", "target_min_keep", "interpretation"],
@@ -1460,6 +1626,8 @@ def generate_publication_report(config, title: Optional[str] = None, progress_en
         sample_qc=report_dir / "supplements" / "sample_publication_qc.tsv",
         pca_interpretation=report_dir / "supplements" / "pca_interpretation.tsv",
         pca_threshold_recommendations=report_dir / "supplements" / "pca_threshold_recommendations.tsv",
+        pca_removed_samples=report_dir / "supplements" / "pca_removed_samples.tsv",
+        qc_outliers=report_dir / "supplements" / "qc_outlier_samples.tsv",
         figure_captions=report_dir / "figure_captions.tsv",
         manuscript_text=report_dir / "publication_text_draft.md",
     )
@@ -1484,6 +1652,8 @@ def generate_publication_report(config, title: Optional[str] = None, progress_en
         pca_interpretation_rows = _pca_interpretation_rows(sample_metrics, pca_metrics)
         pca_interpretation_rows.extend(_transversion_comparison(cohort_dir))
         threshold_rows = _pca_threshold_recommendations(cohort_dir, pca_metrics)
+        removed_sample_rows = _pca_removed_sample_rows(cohort_dir)
+        qc_outlier_rows = _qc_outlier_rows(sample_publication_rows)
         dashboard.update_context(sample_count=int(sample_metrics.get("done_count") or len(sample_rows)), recommendation=status)
 
         dashboard.start_step(4, "図作成")
@@ -1511,6 +1681,12 @@ def generate_publication_report(config, title: Optional[str] = None, progress_en
         _write_tsv(paths.summary, summary_rows, ["metric", "value"])
         _write_tsv(paths.sample_qc, sample_publication_rows)
         _write_tsv(paths.pca_interpretation, pca_interpretation_rows, ["metric", "value", "interpretation"])
+        _write_tsv(paths.pca_removed_samples, removed_sample_rows, ["sample", "called_sites", "total_sites", "missing_rate", "reason"])
+        _write_tsv(
+            paths.qc_outliers,
+            qc_outlier_rows,
+            ["sample", "mean_coverage", "pca_missing_rate", "publication_quality", "reason"],
+        )
         _write_tsv(
             paths.pca_threshold_recommendations,
             threshold_rows,
@@ -1549,6 +1725,8 @@ def generate_publication_report(config, title: Optional[str] = None, progress_en
             sample_publication_rows,
             pca_interpretation_rows,
             threshold_rows,
+            removed_sample_rows,
+            qc_outlier_rows,
             figures,
             paths.report_dir,
         )
@@ -1566,6 +1744,8 @@ def generate_publication_report(config, title: Optional[str] = None, progress_en
             "sample_qc": paths.sample_qc,
             "pca_interpretation": paths.pca_interpretation,
             "pca_threshold_recommendations": paths.pca_threshold_recommendations,
+            "pca_removed_samples": paths.pca_removed_samples,
+            "qc_outliers": paths.qc_outliers,
             "figure_captions": paths.figure_captions,
             "manuscript_text": paths.manuscript_text,
         }

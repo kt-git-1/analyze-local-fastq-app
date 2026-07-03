@@ -545,6 +545,38 @@ python main.py \
 
 ### PCA QCパラメータ
 
+通常はプリセットを使うと、PCA/MDS、PCA図、論文作成判断レポートまで短いコマンドで実行できます。
+
+```sh
+python main.py \
+  --fastq_dir ./data/raw_data/ancient \
+  --base_dir ./data \
+  --reference_genome ./data/reference/equCab3.nochrUn.fa \
+  --preset ancient-report
+```
+
+古DNA damageの影響確認としてtransversion-only PCAまで行う場合:
+
+```sh
+python main.py \
+  --fastq_dir ./data/raw_data/ancient \
+  --base_dir ./data \
+  --reference_genome ./data/reference/equCab3.nochrUn.fa \
+  --preset ancient-transversion-report
+```
+
+現代馬の場合:
+
+```sh
+python main.py \
+  --fastq_dir ./data/raw_data/modern \
+  --base_dir ./data \
+  --reference_genome ./data/reference/equCab3.nochrUn.fa \
+  --preset modern-report
+```
+
+細かい値を自分で管理したい場合は、以下の詳細オプションを指定します。`--preset` と併用した場合、明示した個別オプションが優先されます。
+
 ```sh
 python main.py \
   --fastq_dir ./my_fastqs \
@@ -642,6 +674,8 @@ data/results/<project>/report/
     sample_publication_qc.tsv
     pca_interpretation.tsv
     pca_threshold_recommendations.tsv
+    pca_removed_samples.tsv
+    qc_outlier_samples.tsv
 ```
 
 PDF内の最終判定は次のいずれかです。
@@ -664,7 +698,8 @@ PCAだけでは集団史の強い結論には不十分です。PDFには、必�
 | 古DNA認証 | mapDamageの5' C>T、3' G>A damage指標。見つからない場合は `missing` として明示 |
 | PCA QC | PCA採用サンプル数、PCA採用site数、LD pruning後site数、サンプル欠損率、PC1-4説明分散 |
 | PCA閾値提案 | 欠損率分布から `--pca-max-sample-missing` と `--pca-max-site-missing` の維持/緩和/厳格化候補を提示 |
-| damage影響確認 | 通常PCAとtransversion-only PCAのsite数・説明分散比較。未実行なら追加推奨として明示 |
+| damage影響確認 | 通常PCAとtransversion-only PCAのsite数・説明分散・PC1/PC2座標相関を比較。未実行なら追加推奨として明示 |
+| 除外/注意サンプル | PCA除外サンプル、低coverageまたは高PCA欠損率のQC注意サンプルを本文と補足表に出力 |
 | 未実装だが論文上重要 | contamination推定、sex判定、mtDNA haplogroup、f3/f4 statistics、qpAdm は `not_run` / `not_estimated` として明示 |
 
 `--data_type modern` の場合、古DNA damageやmtDNA contaminationは主評価から外し、現代馬向けのQC/PCA/metadata整合性を中心に判定します。`--data_type ancient` の場合は、damage指標とtransversion-only PCAの比較を重視します。
@@ -748,6 +783,8 @@ data/
         sample_publication_qc.tsv
         pca_interpretation.tsv
         pca_threshold_recommendations.tsv
+        pca_removed_samples.tsv
+        qc_outlier_samples.tsv
     <sample>/
       dedup/
         <sample>.dedup.sorted.bam
@@ -784,6 +821,8 @@ data/
 | `report/publication_text_draft.md` | 論文本文のたたき台として使える文章 |
 | `report/supplements/sample_publication_qc.tsv` | 論文補足表向けのsample別QCと採用判断 |
 | `report/supplements/pca_threshold_recommendations.tsv` | PCA欠損率閾値の推奨候補 |
+| `report/supplements/pca_removed_samples.tsv` | PCAから除外されたsampleと除外理由。PDF本文にも要約表示 |
+| `report/supplements/qc_outlier_samples.tsv` | 低coverageまたは高PCA欠損率の注意sample。PDF本文にも要約表示 |
 
 PCA stageでは、`PC1/PC2`, `PC1/PC3`, `PC1/PC4`, `PC2/PC3`, `PC2/PC4`, `PC3/PC4` のPNG/PDFを `pca/plots/` に自動出力します。`matplotlib` がない環境ではPCA本体は継続し、plotだけスキップします。
 
@@ -892,7 +931,7 @@ python scripts/plot_pca_scores.py \
   --out-prefix data/results/ancient/cohort/transversion_only/pca/pca_PC1_PC2_by_prefix
 ```
 
-通常PCAとtransversion-only PCAで群の位置関係が保たれる場合、古DNA damageだけで分離している可能性は下がります。逆にtransversion-onlyで傾向が消える場合は、damage、低coverage、欠損の影響を疑います。
+通常PCAとtransversion-only PCAで群の位置関係が保たれる場合、古DNA damageだけで分離している可能性は下がります。逆にtransversion-onlyで傾向が消える場合は、damage、低coverage、欠損の影響を疑います。レポートでは通常PCAとtransversion-only PCAの採用site数、LD pruning後site数、PC1-4説明分散に加えて、共有サンプルのPC1/PC2座標相関も自動で表示します。
 
 ## チェックポイントと再開
 

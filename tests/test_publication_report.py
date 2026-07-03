@@ -189,6 +189,68 @@ def test_transversion_comparison_is_not_applicable_for_modern(tmp_path):
     assert "現代馬" in rows[0]["interpretation"]
 
 
+def test_transversion_comparison_reports_score_stability(tmp_path):
+    cohort = tmp_path / "cohort"
+    trans = cohort / "transversion_only"
+    (cohort / "pca").mkdir(parents=True)
+    (trans / "pca").mkdir(parents=True)
+    (cohort / "pca_qc_summary.tsv").write_text(
+        "metric\tvalue\n"
+        "data_type\tancient\n"
+        "kept_sites\t100\n"
+        "ld_pruned_sites\t50\n"
+    )
+    (trans / "pca_qc_summary.tsv").write_text(
+        "metric\tvalue\n"
+        "data_type\tancient\n"
+        "kept_sites\t80\n"
+        "ld_pruned_sites\t40\n"
+    )
+    (cohort / "pca" / "pca_scores.tsv").write_text(
+        "sample\tPC1\tPC2\n"
+        "S1\t1\t1\n"
+        "S2\t2\t2\n"
+        "S3\t3\t3\n"
+    )
+    (trans / "pca" / "pca_scores.tsv").write_text(
+        "sample\tPC1\tPC2\n"
+        "S1\t-1\t1\n"
+        "S2\t-2\t2\n"
+        "S3\t-3\t3\n"
+    )
+
+    rows = publication_report._transversion_comparison(cohort)
+    by_metric = {row["metric"]: row for row in rows}
+
+    assert by_metric["standard_vs_transversion_shared_samples"]["value"] == 3
+    assert by_metric["standard_vs_transversion_PC1_correlation"]["value"] == "1.000"
+    assert by_metric["transversion_stability_judgement"]["value"] == "stable"
+
+
+def test_removed_and_qc_outlier_rows_are_report_ready(tmp_path):
+    cohort = tmp_path / "cohort"
+    cohort.mkdir()
+    (cohort / "pca_removed_samples.tsv").write_text(
+        "sample\tcalled_sites\ttotal_sites\tmissing_rate\treason\n"
+        "S1\t10\t100\t0.900000\tsample_missingness_gt_0.850\n"
+    )
+
+    removed = publication_report._pca_removed_sample_rows(cohort)
+    outliers = publication_report._qc_outlier_rows(
+        [
+            {
+                "sample": "S1",
+                "mean_coverage": "0.05",
+                "pca_missing_rate": "0.92",
+                "publication_quality": "weak",
+            }
+        ]
+    )
+
+    assert removed[0]["missing_rate"] == "90.00%"
+    assert outliers[0]["reason"] == "low_coverage, high_missingness"
+
+
 def test_html_table_uses_japanese_labels():
     html = publication_report._html_table(
         [
@@ -299,6 +361,8 @@ def test_html_report_includes_toc_and_analysis_figures_heading(tmp_path):
         [],
         [],
         [],
+        [],
+        [],
         report_dir,
     )
 
@@ -306,6 +370,8 @@ def test_html_report_includes_toc_and_analysis_figures_heading(tmp_path):
 
     assert "<strong>目次</strong>" in html
     assert 'href="#analysis-figures">解析図</a>' in html
+    assert 'href="#qc-outliers">QC注意サンプル</a>' in html
+    assert 'href="#pca-removed">PCA除外サンプル</a>' in html
     assert '<h2 id="analysis-figures">解析図</h2>' in html
     assert "論文候補図" not in html
 

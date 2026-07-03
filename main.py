@@ -1085,12 +1085,13 @@ def main() -> None:
     if succeeded:
         _write_sample_qc_summary(config, succeeded)
 
+    pca_outputs = {}
     if getattr(args, "run_pca", False):
         try:
             logger.info("サンプル処理が完了しました。cohort PCA/MDS stage を開始します。")
             if progress_enabled:
                 _set_stream_log_level(logging.WARNING)
-            run_cohort_pca(config, succeeded, force=getattr(args, "force", False))
+            pca_outputs = run_cohort_pca(config, succeeded, force=getattr(args, "force", False))
         except Exception:
             logger.exception("cohort PCA/MDS stage に失敗しました")
             sys.exit(1)
@@ -1098,6 +1099,7 @@ def main() -> None:
             if progress_enabled:
                 _set_stream_log_level(logging.INFO)
 
+    report_outputs = {}
     if getattr(args, "make_report", False):
         try:
             logger.info("publication report stage を開始します。")
@@ -1137,6 +1139,27 @@ def main() -> None:
             logger.warning("  %s: %d サンプル", step, count)
             logger.warning("    確認: %s", _failure_hint(step))
     logger.info("出力先: %s", config.results_dir)
+    if pca_outputs:
+        logger.info("PCA主要出力:")
+        for key in ("pca_scores", "pca_variance", "mds", "qc_summary", "removed_samples", "sample_missingness", "pca_report", "pca_plots"):
+            if key in pca_outputs:
+                logger.info("  %s: %s", key, pca_outputs[key])
+    if report_outputs:
+        logger.info("レポート主要出力:")
+        for key in (
+            "pdf",
+            "html",
+            "summary",
+            "sample_qc",
+            "pca_interpretation",
+            "pca_removed_samples",
+            "qc_outliers",
+            "pca_threshold_recommendations",
+            "figure_captions",
+            "manuscript_text",
+        ):
+            if key in report_outputs:
+                logger.info("  %s: %s", key, report_outputs[key])
     logger.info("ログファイル: %s", log_file)
     logger.info("=" * 60)
 
