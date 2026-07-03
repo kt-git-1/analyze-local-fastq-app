@@ -60,6 +60,17 @@ def _failure_hint(step_name: str) -> str:
     return FAILURE_HINTS.get(step_name, "直前の詳細ログと入力ファイルを確認してください。")
 
 
+def _log_summary_block(title: str, rows: List[Tuple[str, object]]) -> None:
+    rows = [(label, value) for label, value in rows if value]
+    if not rows:
+        return
+    label_width = max(len(label) for label, _value in rows)
+    logger.info("")
+    logger.info("[%s]", title)
+    for label, value in rows:
+        logger.info("  %-*s : %s", label_width, label, value)
+
+
 def _log_failure_hint(sample_acc: str, step_name: str) -> None:
     logger.error(
         "確認ポイント: サンプル %s / 失敗ステップ %s。%s",
@@ -1138,29 +1149,53 @@ def main() -> None:
         for step, count in Counter(step for _, step in failed).most_common():
             logger.warning("  %s: %d サンプル", step, count)
             logger.warning("    確認: %s", _failure_hint(step))
-    logger.info("出力先: %s", config.results_dir)
+    _log_summary_block(
+        "基本情報",
+        [
+            ("結果ディレクトリ", config.results_dir),
+            ("ログファイル", log_file),
+        ],
+    )
     if pca_outputs:
-        logger.info("PCA主要出力:")
-        for key in ("pca_scores", "pca_variance", "mds", "qc_summary", "removed_samples", "sample_missingness", "pca_report", "pca_plots"):
-            if key in pca_outputs:
-                logger.info("  %s: %s", key, pca_outputs[key])
+        _log_summary_block(
+            "PCA/MDS 出力",
+            [
+                ("PCA座標", pca_outputs.get("pca_scores")),
+                ("説明分散", pca_outputs.get("pca_variance")),
+                ("MDS座標", pca_outputs.get("mds")),
+                ("散布図一覧", pca_outputs.get("pca_plots")),
+            ],
+        )
+        _log_summary_block(
+            "PCA QC 出力",
+            [
+                ("QC summary", pca_outputs.get("qc_summary")),
+                ("PCA report", pca_outputs.get("pca_report")),
+                ("除外サンプル", pca_outputs.get("removed_samples")),
+                ("サンプル欠損率", pca_outputs.get("sample_missingness")),
+            ],
+        )
     if report_outputs:
-        logger.info("レポート主要出力:")
-        for key in (
-            "pdf",
-            "html",
-            "summary",
-            "sample_qc",
-            "pca_interpretation",
-            "pca_removed_samples",
-            "qc_outliers",
-            "pca_threshold_recommendations",
-            "figure_captions",
-            "manuscript_text",
-        ):
-            if key in report_outputs:
-                logger.info("  %s: %s", key, report_outputs[key])
-    logger.info("ログファイル: %s", log_file)
+        _log_summary_block(
+            "レポート出力",
+            [
+                ("PDF", report_outputs.get("pdf")),
+                ("HTML", report_outputs.get("html")),
+                ("本文ドラフト", report_outputs.get("manuscript_text")),
+                ("要約TSV", report_outputs.get("summary")),
+            ],
+        )
+        _log_summary_block(
+            "レポート補足表",
+            [
+                ("サンプルQC", report_outputs.get("sample_qc")),
+                ("PCA解釈", report_outputs.get("pca_interpretation")),
+                ("PCA除外サンプル", report_outputs.get("pca_removed_samples")),
+                ("QC注意サンプル", report_outputs.get("qc_outliers")),
+                ("欠損率閾値提案", report_outputs.get("pca_threshold_recommendations")),
+                ("図キャプション", report_outputs.get("figure_captions")),
+            ],
+        )
     logger.info("=" * 60)
 
 
