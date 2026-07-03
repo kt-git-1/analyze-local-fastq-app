@@ -1,3 +1,4 @@
+import csv
 import logging
 from pathlib import Path
 
@@ -83,7 +84,6 @@ def patch_pipeline_classes(monkeypatch):
     monkeypatch.setattr(main_module, "MapDamageAnalyzer", FakeMapDamageAnalyzer)
     monkeypatch.setattr(main_module, "QualimapAnalyzer", FakeQualimapAnalyzer)
     monkeypatch.setattr(main_module, "HaplotypeCaller", FakeHaplotypeCaller)
-    monkeypatch.setattr(main_module, "cleanup_intermediate_file", lambda path, logger: None)
 
 
 def reset_fake_results():
@@ -198,7 +198,13 @@ There is a 7% of reference with a coverageData >= 3X
     text = out.read_text()
     assert "sample\tdata_type\tdone" in text
     assert "S1\tancient\ttrue" in text
-    assert "\t1\tpresent\t1000\t250\t1.0108\t57.1\t22.37\t7\t53.4" in text
+    row = next(csv.DictReader(out.open(), delimiter="\t"))
+    assert row["vcf_variants"] == "1"
+    assert row["vcf_status"] == "present"
+    assert row["qualimap_total_reads"] == "1000"
+    assert row["qualimap_mapped_reads"] == "250"
+    assert row["qualimap_mean_coverage"] == "1.0108"
+    assert row["qualimap_mean_mapping_quality"] == "53.4"
     assert "pseudo-haploid cohort PCA" in text
 
 

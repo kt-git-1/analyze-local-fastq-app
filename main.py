@@ -31,6 +31,7 @@ from modules.analyzers import (
     HaplotypeCaller,
 )
 from modules.cohort_pca import run_cohort_pca
+from modules.publication_report import generate_publication_report
 
 logger = logging.getLogger(__name__)
 
@@ -1096,6 +1097,19 @@ def main() -> None:
         finally:
             if progress_enabled:
                 _set_stream_log_level(logging.INFO)
+
+    if getattr(args, "make_report", False):
+        try:
+            logger.info("publication report stage を開始します。")
+            report_outputs = generate_publication_report(
+                config,
+                title=getattr(args, "report_title", None),
+            )
+            logger.info("publication report PDF: %s", report_outputs["pdf"])
+            logger.info("publication report summary: %s", report_outputs["summary"])
+        except Exception:
+            logger.exception("publication report stage に失敗しました")
+            sys.exit(1)
 
     if not bam_mode and succeeded:
         logger.info("中間ファイル削除を開始: 対象 %d サンプル。最終 dedup BAM は保持します。", len(succeeded))

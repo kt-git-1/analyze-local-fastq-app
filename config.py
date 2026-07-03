@@ -261,6 +261,16 @@ def parse_args() -> argparse.Namespace:
         help="全サンプル完了後に ancient DNA 向け cohort PCA/MDS stage を実行する",
     )
     parser.add_argument(
+        "--make-report",
+        action="store_true",
+        help="解析後に論文作成判断用のPDF/HTML報告書と補足表を作成する",
+    )
+    parser.add_argument(
+        "--report-title",
+        default=None,
+        help="--make-report で作る報告書タイトル。未指定なら project 名から自動作成する",
+    )
+    parser.add_argument(
         "--pca-sites",
         type=Path,
         default=None,

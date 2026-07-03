@@ -26,6 +26,7 @@ FASTQ の取得、前処理、BWA マッピング、BAM 処理、QC、VCF 出力
   - [EIGENSOFTを使う通常経路](#eigensoftを使う通常経路)
   - [Python fallback](#python-fallback)
   - [PCA QCパラメータ](#pca-qcパラメータ)
+- [論文作成判断レポート](#論文作成判断レポート)
 - [出力](#出力)
 - [チェックポイントと再開](#チェックポイントと再開)
 - [サンプル並列実行](#サンプル並列実行)
@@ -65,6 +66,7 @@ FASTQ の取得、前処理、BWA マッピング、BAM 処理、QC、VCF 出力
 - `--parallel_samples` でsample単位に並列実行する
 - ancient sampleではfinal dedup BAMからpseudo-haploid matrixを作り、cohort PCA/MDSを実行する
 - modern sampleではfinal dedup BAMからdiploid genotype matrixを作り、cohort PCA/MDSを実行する
+- サンプル品質、PCA結果、論文作成可否の判断材料をPDF/HTML/補足表として出力する
 
 ## 実行前の確認
 
@@ -78,6 +80,8 @@ conda activate analyze-env
 ```
 
 `plink`、`convertf`、`smartpca` はこのconda環境に入っている必要はありません。このプロジェクトでは固定パスから直接呼び出します。
+
+`--make-report` でPDF報告書を作る場合は、`matplotlib` と `weasyprint` を使います。どちらも `environment.yml` に含めています。
 
 ### 外部ツール
 
@@ -273,7 +277,8 @@ python main.py \
   --pca-max-sample-missing 0.99 \
   --pca-max-site-missing 0.97 \
   --pca-exclude-sex-chr \
-  --skip-vcf
+  --skip-vcf \
+  --make-report
 ```
 
 古DNA damageの影響を見たい場合のtransversion-only PCA:
@@ -291,7 +296,8 @@ python main.py \
   --pca-max-site-missing 0.97 \
   --pca-exclude-sex-chr \
   --skip-vcf \
-  --pca-transversion-only
+  --pca-transversion-only \
+  --make-report
 ```
 
 PCA結果からPC1-4の全ペア散布図を作り直す:
@@ -592,6 +598,87 @@ python main.py \
 | `--pca-ld-step` | PLINK `--indep-pairwise` のstep size |
 | `--pca-ld-r2` | PLINK `--indep-pairwise` のr2閾値 |
 
+## 論文作成判断レポート
+
+`--make-report` を付けると、sample QC、PCA/MDS、欠損率、論文に載せる候補図をまとめた解析報告書を作ります。これは論文本文を自動完成させるものではなく、「このデータを論文作成に進めるべきか」を判断するための材料です。
+
+```sh
+python main.py \
+  --fastq_dir ./data/raw_data/modern \
+  --base_dir ./data \
+  --reference_genome ./data/reference/equCab3.nochrUn.fa \
+  --data_type modern \
+  --run-pca \
+  --pca-sites ./data/reference/horse_common_sites.vcf \
+  --pca-engine eigensoft \
+  --pca-max-sample-missing 0.99 \
+  --pca-max-site-missing 0.97 \
+  --pca-exclude-sex-chr \
+  --skip-vcf \
+  --make-report
+```
+
+任意のタイトルを付ける場合:
+
+```sh
+python main.py \
+  --fastq_dir ./data/raw_data/modern \
+  --base_dir ./data \
+  --reference_genome ./data/reference/equCab3.nochrUn.fa \
+  --data_type modern \
+  --run-pca \
+  --pca-sites ./data/reference/horse_common_sites.vcf \
+  --pca-engine eigensoft \
+  --skip-vcf \
+  --make-report \
+  --report-title "modern horse 論文作成判断レポート"
+```
+
+出力:
+
+```text
+data/results/<project>/report/
+  publication_report.pdf
+  publication_report.html
+  publication_summary.tsv
+  publication_text_draft.md
+  figure_captions.tsv
+  figures/
+    sample_mean_coverage.png
+    pca_sample_missingness.png
+    pca_PC1_PC2.png
+    ...
+  supplements/
+    sample_publication_qc.tsv
+    pca_interpretation.tsv
+    pca_threshold_recommendations.tsv
+```
+
+PDF内の最終判定は次のいずれかです。
+
+| 判定 | 意味 |
+| ---- | ---- |
+| `publishable_with_caution` | PCAに十分なsample/siteが残り、論文用の予備的な集団遺伝学的結果として使える |
+| `exploratory_only` | 傾向確認は可能だが、サンプル数/site数が少なく本文主張には注意が必要 |
+| `qc_only` | QC報告は可能だが、集団遺伝学的解釈にはPCA/MDS以降が必要 |
+| `not_recommended` | 現状のまま論文で集団遺伝学的主張を行うのは弱い |
+
+PCAだけでは集団史の強い結論には不十分です。PDFには、必要に応じて f3/f4 statistics、qpAdm、admixture graph などの追加検証が必要であることも明記します。
+
+レポートで評価する主な項目:
+
+| 系統 | 評価項目 |
+| ---- | ---- |
+| sample QC | 成功サンプル数、mapping率、平均カバレッジ、1x以上で覆われた割合、duplicate率、fragment/insert size |
+| 現代馬評価 | coverage、mapping率、duplicate率、PCA欠損率、外れ値、breed/population/地域/バッチmetadataとの整合性 |
+| 古DNA認証 | mapDamageの5' C>T、3' G>A damage指標。見つからない場合は `missing` として明示 |
+| PCA QC | PCA採用サンプル数、PCA採用site数、LD pruning後site数、サンプル欠損率、PC1-4説明分散 |
+| PCA閾値提案 | 欠損率分布から `--pca-max-sample-missing` と `--pca-max-site-missing` の維持/緩和/厳格化候補を提示 |
+| damage影響確認 | 通常PCAとtransversion-only PCAのsite数・説明分散比較。未実行なら追加推奨として明示 |
+| 未実装だが論文上重要 | contamination推定、sex判定、mtDNA haplogroup、f3/f4 statistics、qpAdm は `not_run` / `not_estimated` として明示 |
+
+`--data_type modern` の場合、古DNA damageやmtDNA contaminationは主評価から外し、現代馬向けのQC/PCA/metadata整合性を中心に判定します。`--data_type ancient` の場合は、damage指標とtransversion-only PCAの比較を重視します。
+
 ## 出力
 
 デフォルトでは `--base_dir ./data` の下に出力します。`--fastq_dir` 指定時はFASTQディレクトリ名、`--bam_dir` 指定時はBAMディレクトリ名がproject名として使われます。ENA入力では通常 `--project_accession` がproject名です。
@@ -647,6 +734,17 @@ data/
           pca_PC1_PC3.png
           ...
           pca_plots.tsv
+    report/                         # --make-report 実行時
+      publication_report.pdf
+      publication_report.html
+      publication_summary.tsv
+      publication_text_draft.md
+      figure_captions.tsv
+      figures/
+      supplements/
+        sample_publication_qc.tsv
+        pca_interpretation.tsv
+        pca_threshold_recommendations.tsv
     <sample>/
       dedup/
         <sample>.dedup.sorted.bam
@@ -679,6 +777,10 @@ data/
 | `pca_variance.tsv` | 各PCの固有値と説明分散 |
 | `mds.tsv` | MDS座標 |
 | `pca/plots/pca_plots.tsv` | 自動生成されたPC1-4散布図PNG/PDFの一覧 |
+| `report/publication_report.pdf` | 論文作成判断用の解析報告書 |
+| `report/publication_text_draft.md` | 論文本文のたたき台として使える文章 |
+| `report/supplements/sample_publication_qc.tsv` | 論文補足表向けのsample別QCと採用判断 |
+| `report/supplements/pca_threshold_recommendations.tsv` | PCA欠損率閾値の推奨候補 |
 
 PCA stageでは、`PC1/PC2`, `PC1/PC3`, `PC1/PC4`, `PC2/PC3`, `PC2/PC4`, `PC3/PC4` のPNG/PDFを `pca/plots/` に自動出力します。`matplotlib` がない環境ではPCA本体は継続し、plotだけスキップします。
 
@@ -833,6 +935,8 @@ python main.py \
 | `--threads` | 解析ツールに渡すスレッド数 | `20` |
 | `--parallel_samples` | 同時に解析するsample数 | `1` |
 | `--run-pca` | 全sample完了後にcohort PCA/MDS stageを実行する | `False` |
+| `--make-report` | 解析後に論文作成判断用PDF/HTML/補足表を作成する | `False` |
+| `--report-title` | `--make-report` の報告書タイトル | `None` |
 | `--pca-sites` | PCA/MDSで比較する共通SNPリスト | `None` |
 | `--pca-engine` | PCA実行エンジン (`eigensoft` / `python`) | `eigensoft` |
 | `--pca-min-mapq` | PCA入力抽出時の最小mapping quality | `30` |

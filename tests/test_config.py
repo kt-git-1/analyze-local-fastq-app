@@ -110,6 +110,19 @@ def test_parse_args_accepts_skip_vcf(monkeypatch):
     assert parse_args().skip_vcf is True
 
 
+def test_parse_args_accepts_make_report(monkeypatch):
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["main.py", "--make-report", "--report-title", "Publication report"],
+    )
+
+    args = parse_args()
+
+    assert args.make_report is True
+    assert args.report_title == "Publication report"
+
+
 def test_parse_args_requires_pca_sites_for_run_pca(monkeypatch):
     monkeypatch.setattr(sys, "argv", ["main.py", "--run-pca"])
 
