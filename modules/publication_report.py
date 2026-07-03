@@ -1084,11 +1084,14 @@ def _figure_html(figures: List[Dict[str, str]], report_dir: Path) -> str:
     for item in figures:
         path = Path(item["file"])
         rel = path.relative_to(report_dir)
+        figure_name = item.get("figure", "図")
+        figure_class = "pca-plot" if str(figure_name).startswith("pca_") or "PCA" in str(figure_name) else "qc-plot"
         blocks.append(
-            '<figure><img src="%s"><figcaption><strong>%s.</strong> %s</figcaption></figure>'
+            '<figure class="%s"><img src="%s"><figcaption><strong>%s.</strong> %s</figcaption></figure>'
             % (
+                figure_class,
                 html.escape(str(rel)),
-                html.escape(item.get("figure", "図")),
+                html.escape(figure_name),
                 html.escape(item.get("caption", "")),
             )
         )
@@ -1175,10 +1178,17 @@ def _write_html_report(
     .metric {{ border: 1px solid #d7dce2; padding: 8px; border-radius: 4px; }}
     .metric .label {{ font-size: 10px; color: #667085; }}
     .metric .value {{ font-size: 15px; font-weight: bold; }}
+    .toc {{ border: 1px solid #d7dce2; background: #f8fafc; padding: 8px 12px; margin: 14px 0; }}
+    .toc ol {{ margin: 4px 0 0 20px; padding: 0; }}
+    .toc li {{ margin: 2px 0; }}
+    .toc a {{ color: #1f2933; text-decoration: none; }}
     table {{ border-collapse: collapse; width: 100%; font-size: 9px; margin-top: 8px; }}
     th, td {{ border: 1px solid #d7dce2; padding: 4px 5px; vertical-align: top; }}
     th {{ background: #f3f5f7; }}
     figure {{ break-inside: avoid; margin: 14px 0; }}
+    figure.pca-plot {{ display: inline-block; width: 48%; margin: 8px 1%; vertical-align: top; }}
+    figure.pca-plot figcaption {{ font-size: 8px; line-height: 1.35; }}
+    figure.qc-plot {{ display: block; width: 100%; }}
     img {{ max-width: 100%; border: 1px solid #d7dce2; }}
     figcaption {{ font-size: 9px; color: #475467; }}
     .note {{ font-size: 10px; color: #475467; }}
@@ -1187,12 +1197,23 @@ def _write_html_report(
 <body>
   <h1>{title}</h1>
   <p class="status">最終判定: {status}</p>
-  <h2>結論</h2>
+  <div class="toc">
+    <strong>目次</strong>
+    <ol>
+      <li><a href="#conclusion">結論</a></li>
+      <li><a href="#summary">主要指標</a></li>
+      <li><a href="#sample-qc">サンプル品質評価</a></li>
+      <li><a href="#population-genetics">集団遺伝学的評価</a></li>
+      <li><a href="#pca-thresholds">PCA欠損率パラメータ提案</a></li>
+      <li><a href="#analysis-figures">解析図</a></li>
+    </ol>
+  </div>
+  <h2 id="conclusion">結論</h2>
   <p>{conclusion}</p>
   <ul>{reason_items}</ul>
   <p class="note">この報告書は論文作成判断のための自動要約です。PCAのみで強い集団史を主張せず、必要に応じてf-statistics、qpAdm、admixture graphで検証してください。</p>
 
-  <h2>主要指標</h2>
+  <h2 id="summary">主要指標</h2>
   <div class="summary-grid">
     <div class="metric"><div class="label">成功sample</div><div class="value">{done_count}/{sample_count}</div></div>
     <div class="metric"><div class="label">coverage中央値</div><div class="value">{median_coverage}X</div></div>
@@ -1200,18 +1221,18 @@ def _write_html_report(
     <div class="metric"><div class="label">PCA採用site</div><div class="value">{kept_sites}</div></div>
   </div>
 
-  <h2>サンプル品質評価</h2>
+  <h2 id="sample-qc">サンプル品質評価</h2>
   <p class="note">PDF本文では主要列のみ表示します。damage指標、insert size、詳細QCメモを含む全列は supplements/sample_publication_qc.tsv を確認してください。</p>
   {sample_table}
 
-  <h2>集団遺伝学的評価</h2>
+  <h2 id="population-genetics">集団遺伝学的評価</h2>
   {pca_table}
 
-  <h2>PCA欠損率パラメータ提案</h2>
+  <h2 id="pca-thresholds">PCA欠損率パラメータ提案</h2>
   <p class="note">現在の `--pca-max-sample-missing` と `--pca-max-site-missing` が妥当か、欠損率分布から候補値を提案します。最終判断ではcoverage、damage、解析目的も併せて確認してください。</p>
   {threshold_table}
 
-  <h2>論文候補図</h2>
+  <h2 id="analysis-figures">解析図</h2>
   {figures}
 </body>
 </html>

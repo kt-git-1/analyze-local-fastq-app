@@ -204,6 +204,61 @@ def test_html_table_uses_japanese_labels():
     assert "未実行" in html
 
 
+def test_figure_html_marks_pca_plots_for_two_column_layout(tmp_path):
+    report_dir = tmp_path / "report"
+    figures_dir = report_dir / "figures"
+    figures_dir.mkdir(parents=True)
+    (figures_dir / "pca_PC1_PC2.png").write_bytes(b"png")
+    (figures_dir / "sample_mean_coverage.png").write_bytes(b"png")
+
+    html = publication_report._figure_html(
+        [
+            {
+                "figure": "pca_PC1_PC2",
+                "file": str(figures_dir / "pca_PC1_PC2.png"),
+                "caption": "PCA",
+            },
+            {
+                "figure": "QC-1",
+                "file": str(figures_dir / "sample_mean_coverage.png"),
+                "caption": "QC",
+            },
+        ],
+        report_dir,
+    )
+
+    assert '<figure class="pca-plot">' in html
+    assert '<figure class="qc-plot">' in html
+
+
+def test_html_report_includes_toc_and_analysis_figures_heading(tmp_path):
+    report_dir = tmp_path / "report"
+    path = report_dir / "publication_report_ancient.html"
+    report_dir.mkdir()
+
+    publication_report._write_html_report(
+        path,
+        "ancient horse 論文作成判断レポート",
+        "publishable_with_caution",
+        "PCAに十分なsample/siteが残っています。",
+        ["PCAに残ったサンプル数: 32"],
+        {"done_count": 34, "sample_count": 34, "median_coverage": 0.328},
+        {"kept_samples": 32, "kept_sites": 24956},
+        [],
+        [],
+        [],
+        [],
+        report_dir,
+    )
+
+    html = path.read_text()
+
+    assert "<strong>目次</strong>" in html
+    assert 'href="#analysis-figures">解析図</a>' in html
+    assert '<h2 id="analysis-figures">解析図</h2>' in html
+    assert "論文候補図" not in html
+
+
 def test_report_stem_includes_project_name_safely():
     assert publication_report._report_stem("ancient") == "publication_report_ancient"
     assert publication_report._report_stem("modern horse") == "publication_report_modern_horse"
