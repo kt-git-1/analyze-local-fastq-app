@@ -665,6 +665,7 @@ data/results/<project>/report/
   figures/
     sample_mean_coverage.png
     pca_sample_missingness.png
+    pca_summary_grid.png
     pca_PC1_PC2.png
     ...
   supplements/
@@ -760,6 +761,7 @@ data/
       publication_text_draft.md
       figure_captions.tsv
       figures/
+        pca_summary_grid.png
       supplements/
         sample_publication_qc.tsv
         pca_interpretation.tsv

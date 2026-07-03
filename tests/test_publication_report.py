@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from modules import publication_report
 from tests.conftest import touch
 
@@ -229,6 +231,55 @@ def test_figure_html_marks_pca_plots_for_two_column_layout(tmp_path):
 
     assert '<figure class="pca-plot">' in html
     assert '<figure class="qc-plot">' in html
+
+
+def test_figure_html_marks_pca_summary_as_full_width(tmp_path):
+    report_dir = tmp_path / "report"
+    figures_dir = report_dir / "figures"
+    figures_dir.mkdir(parents=True)
+    (figures_dir / "pca_summary_grid.png").write_bytes(b"png")
+
+    html = publication_report._figure_html(
+        [
+            {
+                "figure": "PCA summary",
+                "file": str(figures_dir / "pca_summary_grid.png"),
+                "caption": "PCAまとめ",
+            }
+        ],
+        report_dir,
+    )
+
+    assert '<figure class="pca-summary">' in html
+
+
+def test_generate_report_figures_adds_single_pca_summary(monkeypatch, tmp_path):
+    cohort_dir = tmp_path / "cohort"
+    source_dir = cohort_dir / "pca" / "plots"
+    source_dir.mkdir(parents=True)
+    for name in ("pca_PC1_PC2.png", "pca_PC1_PC3.png"):
+        (source_dir / name).write_bytes(b"png")
+
+    def fake_plot_bar(*args, **kwargs):
+        return None
+
+    def fake_combine(plt, plot_items, out_path, title):
+        out_path.write_bytes(b"combined")
+        return out_path
+
+    monkeypatch.setattr(publication_report, "_plot_bar", fake_plot_bar)
+    monkeypatch.setattr(publication_report, "_combine_pca_plots", fake_combine)
+
+    figures = publication_report._generate_report_figures(
+        object(),
+        [],
+        [],
+        cohort_dir,
+        tmp_path / "figures",
+    )
+
+    assert [item["figure"] for item in figures] == ["PCA summary"]
+    assert Path(figures[0]["file"]).name == "pca_summary_grid.png"
 
 
 def test_html_report_includes_toc_and_analysis_figures_heading(tmp_path):

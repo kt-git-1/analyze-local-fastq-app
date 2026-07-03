@@ -983,6 +983,45 @@ def _plot_bar(
     return out_path
 
 
+def _combine_pca_plots(
+    plt: object,
+    plot_items: List[Dict[str, str]],
+    out_path: Path,
+    title: str,
+) -> Optional[Path]:
+    if not plot_items:
+        return None
+    cols = 2 if len(plot_items) > 1 else 1
+    rows = (len(plot_items) + cols - 1) // cols
+    fig_width = 9.6 if cols == 2 else 5.2
+    fig_height = 3.7 * rows
+    fig, axes = plt.subplots(rows, cols, figsize=(fig_width, fig_height))
+    if not isinstance(axes, (list, tuple)):
+        try:
+            axes_list = list(axes.ravel())
+        except AttributeError:
+            axes_list = [axes]
+    else:
+        axes_list = list(axes)
+
+    for ax, item in zip(axes_list, plot_items):
+        image = plt.imread(item["file"])
+        ax.imshow(image)
+        ax.set_title(item.get("panel", item.get("figure", "")), fontsize=9, pad=4)
+        ax.axis("off")
+    for ax in axes_list[len(plot_items):]:
+        ax.axis("off")
+
+    fig.suptitle(title, fontsize=12)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message="Glyph .* missing from font.*", category=UserWarning)
+        fig.tight_layout(rect=(0, 0, 1, 0.96))
+        fig.savefig(out_path, dpi=180)
+    plt.close(fig)
+    return out_path
+
+
 def _generate_report_figures(
     plt: object,
     sample_rows: List[Dict[str, str]],
@@ -1027,6 +1066,7 @@ def _generate_report_figures(
         )
 
     source_plot_dir = cohort_dir / "pca" / "plots"
+    pca_plot_items = []
     for name in (
         "pca_PC1_PC2.png",
         "pca_PC1_PC3.png",
@@ -1038,11 +1078,26 @@ def _generate_report_figures(
             continue
         dest = figures_dir / name
         shutil.copyfile(source, dest)
-        figures.append(
+        panel = name.replace("pca_", "").replace(".png", "").replace("_", "/")
+        pca_plot_items.append(
             {
                 "figure": name.replace(".png", ""),
                 "file": str(dest),
-                "caption": "cohort PCA散布図（%s）。群分離や外れ値の予備評価に使う。" % name.replace("pca_", "").replace(".png", ""),
+                "panel": panel,
+            }
+        )
+    pca_summary = _combine_pca_plots(
+        plt,
+        pca_plot_items,
+        figures_dir / "pca_summary_grid.png",
+        "PCA scatter summary" if not supports_japanese else "PCA散布図まとめ",
+    )
+    if pca_summary:
+        figures.append(
+            {
+                "figure": "PCA summary",
+                "file": str(pca_summary),
+                "caption": "PC1-4の主要なPCA散布図を1枚にまとめた図。群分離、外れ値、coverage/欠損率由来の影響を確認する。",
             }
         )
     transversion_plot = cohort_dir / "transversion_only" / "pca" / "plots" / "pca_PC1_PC2.png"
@@ -1085,7 +1140,12 @@ def _figure_html(figures: List[Dict[str, str]], report_dir: Path) -> str:
         path = Path(item["file"])
         rel = path.relative_to(report_dir)
         figure_name = item.get("figure", "図")
-        figure_class = "pca-plot" if str(figure_name).startswith("pca_") or "PCA" in str(figure_name) else "qc-plot"
+        if figure_name == "PCA summary":
+            figure_class = "pca-summary"
+        elif str(figure_name).startswith("pca_") or "PCA" in str(figure_name):
+            figure_class = "pca-plot"
+        else:
+            figure_class = "qc-plot"
         blocks.append(
             '<figure class="%s"><img src="%s"><figcaption><strong>%s.</strong> %s</figcaption></figure>'
             % (
@@ -1186,6 +1246,7 @@ def _write_html_report(
     th, td {{ border: 1px solid #d7dce2; padding: 4px 5px; vertical-align: top; }}
     th {{ background: #f3f5f7; }}
     figure {{ break-inside: avoid; margin: 14px 0; }}
+    figure.pca-summary {{ display: block; width: 100%; }}
     figure.pca-plot {{ display: inline-block; width: 48%; margin: 8px 1%; vertical-align: top; }}
     figure.pca-plot figcaption {{ font-size: 8px; line-height: 1.35; }}
     figure.qc-plot {{ display: block; width: 100%; }}
