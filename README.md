@@ -270,15 +270,7 @@ python main.py \
   --bam_dir ./data/results/ancient \
   --bam_stage dedup \
   --reference_genome ./data/reference/equCab3.nochrUn.fa \
-  --data_type ancient \
-  --run-pca \
-  --pca-sites ./data/reference/horse_common_sites.vcf \
-  --pca-engine eigensoft \
-  --pca-max-sample-missing 0.99 \
-  --pca-max-site-missing 0.97 \
-  --pca-exclude-sex-chr \
-  --skip-vcf \
-  --make-report
+  --preset ancient-report
 ```
 
 古DNA damageの影響を見たい場合のtransversion-only PCA:
@@ -288,16 +280,7 @@ python main.py \
   --bam_dir ./data/results/ancient \
   --bam_stage dedup \
   --reference_genome ./data/reference/equCab3.nochrUn.fa \
-  --data_type ancient \
-  --run-pca \
-  --pca-sites ./data/reference/horse_common_sites.vcf \
-  --pca-engine eigensoft \
-  --pca-max-sample-missing 0.99 \
-  --pca-max-site-missing 0.97 \
-  --pca-exclude-sex-chr \
-  --skip-vcf \
-  --pca-transversion-only \
-  --make-report
+  --preset ancient-transversion-report
 ```
 
 PCA結果からPC1-4の全ペア散布図を作り直す:
@@ -626,15 +609,7 @@ python main.py \
   --fastq_dir ./data/raw_data/modern \
   --base_dir ./data \
   --reference_genome ./data/reference/equCab3.nochrUn.fa \
-  --data_type modern \
-  --run-pca \
-  --pca-sites ./data/reference/horse_common_sites.vcf \
-  --pca-engine eigensoft \
-  --pca-max-sample-missing 0.99 \
-  --pca-max-site-missing 0.97 \
-  --pca-exclude-sex-chr \
-  --skip-vcf \
-  --make-report
+  --preset modern-report
 ```
 
 任意のタイトルを付ける場合:
@@ -644,12 +619,7 @@ python main.py \
   --fastq_dir ./data/raw_data/modern \
   --base_dir ./data \
   --reference_genome ./data/reference/equCab3.nochrUn.fa \
-  --data_type modern \
-  --run-pca \
-  --pca-sites ./data/reference/horse_common_sites.vcf \
-  --pca-engine eigensoft \
-  --skip-vcf \
-  --make-report \
+  --preset modern-report \
   --report-title "modern horse 論文作成判断レポート"
 ```
 
@@ -698,6 +668,18 @@ PCAだけでは集団史の強い結論には不十分です。PDFには、必�
 | 未実装だが論文上重要 | contamination推定、sex判定、mtDNA haplogroup、f3/f4 statistics、qpAdm は `not_run` / `not_estimated` として明示 |
 
 `--data_type modern` の場合、古DNA damageやmtDNA contaminationは主評価から外し、現代馬向けのQC/PCA/metadata整合性を中心に判定します。`--data_type ancient` の場合は、damage指標とtransversion-only PCAの比較を重視します。
+
+### プリセットでCLIを短くする
+
+PCAとレポート作成で毎回指定しがちなオプションは `--preset` でまとめて指定できます。
+
+| preset | 自動で有効になる主な設定 |
+| ------ | ------------------------ |
+| `ancient-report` | `--data_type ancient`, `--run-pca`, `--make-report`, `--skip-vcf`, `--pca-max-sample-missing 0.99`, `--pca-max-site-missing 0.97`, `--pca-exclude-sex-chr` |
+| `modern-report` | `--data_type modern`, `--run-pca`, `--make-report`, `--skip-vcf`, `--pca-max-sample-missing 0.99`, `--pca-max-site-missing 0.97`, `--pca-exclude-sex-chr` |
+| `ancient-transversion-report` | `ancient-report` に加えて `--pca-transversion-only` |
+
+`--pca-sites` を省略した場合は、`--base_dir` 配下の `reference/horse_common_sites.vcf` を使います。細かい値を変えたい場合は、従来の個別オプションを追加するとその値が優先されます。
 
 ## 出力
 
@@ -957,6 +939,7 @@ python main.py \
 | `--workers` | ダウンロード並列数 | `4` |
 | `--max_retries` | ダウンロード失敗時の再試行回数 | `3` |
 | `--no-progress` | 端末上の進捗バーを無効化する | `False` |
+| `--preset` | よく使う設定をまとめて適用する (`ancient-report` / `modern-report` / `ancient-transversion-report`) | `None` |
 | `--data_type` | FASTQ解析時のデータ種別 (`ancient` / `modern` / `auto`) | `ancient` |
 | `--threads` | 解析ツールに渡すスレッド数 | `20` |
 | `--parallel_samples` | 同時に解析するsample数 | `1` |

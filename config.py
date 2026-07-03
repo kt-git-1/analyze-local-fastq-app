@@ -112,6 +112,7 @@ def parse_args() -> argparse.Namespace:
         description="NGSパイプラインの設定を管理するためのコマンドライン引数",
         fromfile_prefix_chars="@",
     )
+    explicit_options = _explicit_cli_options(sys.argv[1:])
     # プロジェクトアクセッション
     parser.add_argument(
         "--project_accession",
@@ -256,6 +257,16 @@ def parse_args() -> argparse.Namespace:
         help="端末上の進捗バー表示を無効化し、通常ログのみを出力する",
     )
     parser.add_argument(
+        "--preset",
+        choices=["ancient-report", "modern-report", "ancient-transversion-report"],
+        default=None,
+        help=(
+            "よく使う解析設定をまとめて適用する。"
+            "ancient-report/modern-report は PCA+PDFレポート+VCFスキップ、"
+            "ancient-transversion-report は transversion-only PCA も有効にする"
+        ),
+    )
+    parser.add_argument(
         "--run-pca",
         action="store_true",
         help="全サンプル完了後に ancient DNA 向け cohort PCA/MDS stage を実行する",
@@ -347,6 +358,7 @@ def parse_args() -> argparse.Namespace:
         help="PLINK --indep-pairwise のr^2閾値 (デフォルト: 0.2)",
     )
     args = parser.parse_args()
+    _apply_preset(args, explicit_options)
     if args.bam_dir and args.fastq_dir:
         parser.error("--bam_dir と --fastq_dir は同時に指定できません")
     if args.bam_dir and args.download_via_https:
@@ -364,6 +376,45 @@ def parse_args() -> argparse.Namespace:
     if args.pca_ld_window == 0 or args.pca_ld_step == 0:
         parser.error("--pca-ld-window と --pca-ld-step は 1 以上で指定してください")
     return args
+
+
+def _explicit_cli_options(argv: List[str]) -> set:
+    options = set()
+    for token in argv:
+        if not token.startswith("--"):
+            continue
+        option = token.split("=", 1)[0].lstrip("-").replace("-", "_")
+        options.add(option)
+    return options
+
+
+def _set_if_not_explicit(args: argparse.Namespace, explicit_options: set, name: str, value) -> None:
+    if name not in explicit_options:
+        setattr(args, name, value)
+
+
+def _apply_preset(args: argparse.Namespace, explicit_options: set) -> None:
+    if not args.preset:
+        return
+
+    is_modern = args.preset == "modern-report"
+    _set_if_not_explicit(args, explicit_options, "data_type", "modern" if is_modern else "ancient")
+    _set_if_not_explicit(args, explicit_options, "run_pca", True)
+    _set_if_not_explicit(args, explicit_options, "make_report", True)
+    _set_if_not_explicit(args, explicit_options, "skip_vcf", True)
+    _set_if_not_explicit(args, explicit_options, "pca_engine", "eigensoft")
+    _set_if_not_explicit(args, explicit_options, "pca_max_sample_missing", 0.99)
+    _set_if_not_explicit(args, explicit_options, "pca_max_site_missing", 0.97)
+    _set_if_not_explicit(args, explicit_options, "pca_exclude_sex_chr", True)
+    if args.preset == "ancient-transversion-report":
+        _set_if_not_explicit(args, explicit_options, "pca_transversion_only", True)
+    if "pca_sites" not in explicit_options and args.pca_sites is None:
+        args.pca_sites = args.base_dir / "reference" / "horse_common_sites.vcf"
+    if "report_title" not in explicit_options and args.report_title is None:
+        label = "modern horse" if is_modern else "ancient horse"
+        if args.preset == "ancient-transversion-report":
+            label = "ancient horse transversion-only"
+        args.report_title = "%s 論文作成判断レポート" % label
 
 
 class TqdmLoggingHandler(logging.StreamHandler):

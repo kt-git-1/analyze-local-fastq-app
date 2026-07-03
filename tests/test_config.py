@@ -123,6 +123,69 @@ def test_parse_args_accepts_make_report(monkeypatch):
     assert args.report_title == "Publication report"
 
 
+def test_parse_args_applies_ancient_report_preset(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["main.py", "--preset", "ancient-report", "--base_dir", str(tmp_path / "data")],
+    )
+
+    args = parse_args()
+
+    assert args.data_type == "ancient"
+    assert args.run_pca is True
+    assert args.make_report is True
+    assert args.skip_vcf is True
+    assert args.pca_sites == tmp_path / "data" / "reference" / "horse_common_sites.vcf"
+    assert args.pca_max_sample_missing == 0.99
+    assert args.pca_max_site_missing == 0.97
+    assert args.pca_exclude_sex_chr is True
+    assert args.report_title == "ancient horse 論文作成判断レポート"
+
+
+def test_parse_args_preset_keeps_explicit_overrides(monkeypatch, tmp_path):
+    custom_sites = tmp_path / "custom.vcf"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "main.py",
+            "--preset",
+            "ancient-report",
+            "--base_dir",
+            str(tmp_path / "data"),
+            "--data_type",
+            "auto",
+            "--pca-sites",
+            str(custom_sites),
+            "--pca-max-sample-missing",
+            "0.8",
+        ],
+    )
+
+    args = parse_args()
+
+    assert args.data_type == "auto"
+    assert args.pca_sites == custom_sites
+    assert args.pca_max_sample_missing == 0.8
+    assert args.pca_max_site_missing == 0.97
+
+
+def test_parse_args_applies_transversion_report_preset(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["main.py", "--preset", "ancient-transversion-report", "--base_dir", str(tmp_path / "data")],
+    )
+
+    args = parse_args()
+
+    assert args.data_type == "ancient"
+    assert args.run_pca is True
+    assert args.make_report is True
+    assert args.pca_transversion_only is True
+
+
 def test_parse_args_requires_pca_sites_for_run_pca(monkeypatch):
     monkeypatch.setattr(sys, "argv", ["main.py", "--run-pca"])
 
