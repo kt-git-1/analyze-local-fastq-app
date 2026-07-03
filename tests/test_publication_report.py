@@ -249,3 +249,34 @@ def test_publication_report_dashboard_text_is_japanese(tmp_path):
     assert "入力      34 サンプル / PCA出力 あり" in text
     assert "判定      論文利用候補（注意付き）" in text
     assert "開始: 入力読み込み" in text
+
+
+def test_generate_report_figures_uses_english_plot_labels_without_japanese_font(monkeypatch, tmp_path):
+    calls = []
+
+    def fake_plot_bar(plt, rows, value_field, title, ylabel, out_path):
+        calls.append(
+            {
+                "value_field": value_field,
+                "title": title,
+                "ylabel": ylabel,
+                "out_path": out_path,
+            }
+        )
+        return out_path
+
+    monkeypatch.setattr(publication_report, "_plot_bar", fake_plot_bar)
+
+    publication_report._generate_report_figures(
+        object(),
+        [{"sample": "S1", "qualimap_mean_coverage": "0.2"}],
+        [{"sample": "S1", "missing_rate": "0.4"}],
+        tmp_path / "cohort",
+        tmp_path / "figures",
+        supports_japanese=False,
+    )
+
+    assert calls[0]["title"] == "Mean coverage by sample"
+    assert calls[0]["ylabel"] == "Mean coverage (X)"
+    assert calls[1]["title"] == "PCA sample missingness"
+    assert calls[1]["ylabel"] == "Missing rate"

@@ -6,6 +6,7 @@ import sys
 import threading
 import time
 import unicodedata
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
 from statistics import median
@@ -882,19 +883,44 @@ def _build_sample_publication_rows(
     return output
 
 
-def _require_report_dependencies() -> Tuple[object, object]:
+def _configure_matplotlib_fonts(matplotlib: object) -> bool:
+    font_candidates = [
+        "Noto Sans CJK JP",
+        "Noto Sans JP",
+        "IPAexGothic",
+        "IPAGothic",
+        "TakaoGothic",
+        "Yu Gothic",
+        "Hiragino Sans",
+        "Hiragino Kaku Gothic Pro",
+        "Meiryo",
+    ]
+    available_fonts = {font.name for font in matplotlib.font_manager.fontManager.ttflist}
+    for font_name in font_candidates:
+        if font_name in available_fonts:
+            matplotlib.rcParams["font.family"] = [font_name]
+            matplotlib.rcParams["axes.unicode_minus"] = False
+            return True
+    matplotlib.rcParams["font.family"] = ["DejaVu Sans"]
+    matplotlib.rcParams["axes.unicode_minus"] = False
+    return False
+
+
+def _require_report_dependencies() -> Tuple[object, object, bool]:
     try:
         import matplotlib
 
         matplotlib.use("Agg")
+        import matplotlib.font_manager
         import matplotlib.pyplot as plt
+        supports_japanese = _configure_matplotlib_fonts(matplotlib)
     except ImportError as exc:
         raise RuntimeError("publication report には matplotlib が必要です。conda/pipで matplotlib を入れてください。") from exc
     try:
         from weasyprint import HTML
     except ImportError as exc:
         raise RuntimeError("publication report には weasyprint が必要です。conda/pipで weasyprint を入れてください。") from exc
-    return plt, HTML
+    return plt, HTML, supports_japanese
 
 
 def _plot_bar(
@@ -926,9 +952,11 @@ def _plot_bar(
     ax.set_xticks(range(len(values)))
     ax.set_xticklabels(labels, rotation=80, ha="right", fontsize=7)
     ax.grid(axis="y", color="#dddddd", linewidth=0.6)
-    fig.tight_layout()
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(out_path, dpi=180)
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message="Glyph .* missing from font.*", category=UserWarning)
+        fig.tight_layout()
+        fig.savefig(out_path, dpi=180)
     plt.close(fig)
     return out_path
 
@@ -939,6 +967,7 @@ def _generate_report_figures(
     missingness_rows: List[Dict[str, str]],
     cohort_dir: Path,
     figures_dir: Path,
+    supports_japanese: bool = True,
 ) -> List[Dict[str, str]]:
     figures_dir.mkdir(parents=True, exist_ok=True)
     figures = []
@@ -946,8 +975,8 @@ def _generate_report_figures(
         plt,
         sample_rows,
         "qualimap_mean_coverage",
-        "サンプルごとの平均coverage",
-        "平均coverage (X)",
+        "サンプルごとの平均coverage" if supports_japanese else "Mean coverage by sample",
+        "平均coverage (X)" if supports_japanese else "Mean coverage (X)",
         figures_dir / "sample_mean_coverage.png",
     )
     if coverage:
@@ -962,8 +991,8 @@ def _generate_report_figures(
         plt,
         missingness_rows,
         "missing_rate",
-        "PCAサンプル欠損率",
-        "欠損率",
+        "PCAサンプル欠損率" if supports_japanese else "PCA sample missingness",
+        "欠損率" if supports_japanese else "Missing rate",
         figures_dir / "pca_sample_missingness.png",
     )
     if missing:
@@ -1336,7 +1365,7 @@ def generate_publication_report(config, title: Optional[str] = None, progress_en
     dashboard = PublicationReportDashboard(project, paths.report_dir, enabled=progress_enabled)
     try:
         dashboard.start_step(1, "依存関係確認")
-        plt, HTML = _require_report_dependencies()
+        plt, HTML, supports_japanese = _require_report_dependencies()
 
         paths.report_dir.mkdir(parents=True, exist_ok=True)
         paths.supplements_dir.mkdir(parents=True, exist_ok=True)
@@ -1357,7 +1386,14 @@ def generate_publication_report(config, title: Optional[str] = None, progress_en
         dashboard.update_context(sample_count=int(sample_metrics.get("done_count") or len(sample_rows)), recommendation=status)
 
         dashboard.start_step(4, "図作成")
-        figures = _generate_report_figures(plt, sample_rows, missingness_rows, cohort_dir, paths.figures_dir)
+        figures = _generate_report_figures(
+            plt,
+            sample_rows,
+            missingness_rows,
+            cohort_dir,
+            paths.figures_dir,
+            supports_japanese=supports_japanese,
+        )
         dashboard.update_context(output=paths.figures_dir)
 
         dashboard.start_step(5, "補足表出力")
@@ -1419,6 +1455,7 @@ def generate_publication_report(config, title: Optional[str] = None, progress_en
 
         dashboard.start_step(7, "PDF変換")
         HTML(filename=str(paths.html), base_url=str(paths.report_dir)).write_pdf(str(paths.pdf))
+        dashboard.update_context(output=paths.pdf)
         dashboard.finish(status)
         logger.info("publication report を出力しました: %s", paths.pdf)
         return {
