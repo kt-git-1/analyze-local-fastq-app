@@ -6,6 +6,40 @@ from pathlib import Path
 from itertools import combinations
 
 
+JAPANESE_FONT_CANDIDATES = [
+    "Noto Sans CJK JP",
+    "Noto Sans JP",
+    "IPAexGothic",
+    "IPAGothic",
+    "Yu Gothic",
+    "Hiragino Sans",
+    "TakaoGothic",
+]
+
+
+def _configure_matplotlib_fonts(matplotlib):
+    try:
+        from matplotlib import font_manager
+    except Exception:
+        matplotlib.rcParams["axes.unicode_minus"] = False
+        return False
+
+    available = {font.name for font in font_manager.fontManager.ttflist}
+    for font_name in JAPANESE_FONT_CANDIDATES:
+        if font_name in available:
+            matplotlib.rcParams["font.family"] = [font_name, "DejaVu Sans"]
+            matplotlib.rcParams["axes.unicode_minus"] = False
+            return True
+    matplotlib.rcParams["axes.unicode_minus"] = False
+    return False
+
+
+def _qc_note_text(high_missing_threshold, use_japanese):
+    if use_japanese:
+        return "点サイズ: coverage / 赤枠: PCA欠損率 %.0f%%以上" % (high_missing_threshold * 100.0)
+    return "Point size: coverage / red outline: PCA missingness >= %.0f%%" % (high_missing_threshold * 100.0)
+
+
 def _read_scores(path):
     with path.open(errors="replace") as handle:
         reader = csv.DictReader(handle, delimiter="\t")
@@ -259,6 +293,7 @@ def plot_pca(
         import matplotlib
 
         matplotlib.use("Agg")
+        has_japanese_font = _configure_matplotlib_fonts(matplotlib)
         import matplotlib.pyplot as plt
     except ImportError as exc:
         raise SystemExit(
@@ -331,7 +366,7 @@ def plot_pca(
         ax.text(
             0.01,
             0.01,
-            "点サイズ: coverage / 赤枠: PCA欠損率 %.0f%%以上" % (high_missing_threshold * 100.0),
+            _qc_note_text(high_missing_threshold, has_japanese_font),
             transform=ax.transAxes,
             fontsize=7,
             color="#555555",

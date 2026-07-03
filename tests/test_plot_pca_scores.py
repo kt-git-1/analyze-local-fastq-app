@@ -42,6 +42,15 @@ def test_group_colors_are_distinct_for_two_groups():
     assert plot_pca_scores._group_colors(2) == ["#0072B2", "#D55E00"]
 
 
+def test_qc_note_text_falls_back_to_english_without_japanese_font():
+    plot_pca_scores = _load_plot_module()
+
+    assert plot_pca_scores._qc_note_text(0.90, use_japanese=False) == (
+        "Point size: coverage / red outline: PCA missingness >= 90%"
+    )
+    assert "点サイズ" in plot_pca_scores._qc_note_text(0.90, use_japanese=True)
+
+
 def test_label_indices_selects_farthest_points():
     plot_pca_scores = _load_plot_module()
 
