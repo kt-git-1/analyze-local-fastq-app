@@ -2,6 +2,10 @@ import csv
 import html
 import logging
 import shutil
+import sys
+import threading
+import time
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from statistics import median
@@ -121,6 +125,191 @@ class ReportPaths:
     pca_threshold_recommendations: Path
     figure_captions: Path
     manuscript_text: Path
+
+
+def _display_width(text: str) -> int:
+    width = 0
+    for char in text:
+        width += 2 if unicodedata.east_asian_width(char) in ("F", "W") else 1
+    return width
+
+
+def _screen_line_count(text: str, terminal_width: int) -> int:
+    terminal_width = max(1, terminal_width)
+    rows = 0
+    for line in text.splitlines() or [""]:
+        rows += max(1, (_display_width(line) + terminal_width - 1) // terminal_width)
+    return rows
+
+
+def _progress_bar(done: int, total: int, width: int = 30) -> str:
+    if total <= 0:
+        return "[" + "-" * width + "]"
+    filled = int(width * min(done, total) / total)
+    return "[" + "#" * filled + "-" * (width - filled) + "]"
+
+
+def _format_duration(seconds: float) -> str:
+    seconds = max(0, int(seconds))
+    minutes, sec = divmod(seconds, 60)
+    hours, minutes = divmod(minutes, 60)
+    if hours:
+        return "約 %d時間%d分" % (hours, minutes)
+    if minutes:
+        return "約 %d分%d秒" % (minutes, sec)
+    return "約 %d秒" % sec
+
+
+def _shorten_middle(text: str, max_width: int) -> str:
+    if _display_width(text) <= max_width:
+        return text
+    if max_width <= 3:
+        return "." * max_width
+    left = max_width // 2 - 1
+    right = max_width - left - 3
+    return text[:left] + "..." + text[-right:]
+
+
+class PublicationReportDashboard:
+    """publication report 用の固定表示ダッシュボード。"""
+
+    def __init__(
+        self,
+        project: str,
+        report_dir: Path,
+        total_steps: int = 7,
+        enabled: bool = True,
+    ) -> None:
+        self.project = project
+        self.report_dir = report_dir
+        self.total_steps = total_steps
+        self.step_index = 0
+        self.step_name = "-"
+        self.sample_count = 0
+        self.pca_status = "確認中"
+        self.recommendation = "作成中"
+        self.current_output = str(report_dir)
+        self.started_at = time.monotonic()
+        self.enabled = enabled
+        self.events: List[str] = []
+        self._rendered_lines = 0
+        self._last_rendered_at = 0.0
+        self._lock = threading.Lock()
+        self._closed = threading.Event()
+        self._heartbeat_thread: Optional[threading.Thread] = None
+        if self.enabled:
+            self._heartbeat_thread = threading.Thread(
+                target=self._heartbeat,
+                name="publication-report-dashboard-heartbeat",
+                daemon=True,
+            )
+            self._heartbeat_thread.start()
+
+    def _heartbeat(self) -> None:
+        while not self._closed.wait(1.0):
+            self.render()
+
+    def _add_event_unlocked(self, message: str) -> None:
+        self.events.append("%s  %s" % (time.strftime("%H:%M:%S"), message))
+        self.events = self.events[-4:]
+
+    def start_step(self, step_index: int, step_name: str) -> None:
+        with self._lock:
+            self.step_index = step_index
+            self.step_name = step_name
+            self._add_event_unlocked("開始: %s" % step_name)
+            self._render_unlocked(force=True)
+
+    def update_context(
+        self,
+        *,
+        sample_count: Optional[int] = None,
+        pca_available: Optional[bool] = None,
+        recommendation: Optional[str] = None,
+        output: Optional[Path] = None,
+    ) -> None:
+        with self._lock:
+            if sample_count is not None:
+                self.sample_count = sample_count
+            if pca_available is not None:
+                self.pca_status = "あり" if pca_available else "なし"
+            if recommendation is not None:
+                self.recommendation = _display_value(recommendation)
+            if output is not None:
+                self.current_output = str(output)
+            self._render_unlocked(force=True)
+
+    def finish(self, recommendation: str) -> None:
+        with self._lock:
+            self.step_index = self.total_steps
+            self.step_name = "完了"
+            self.recommendation = _display_value(recommendation)
+            self._add_event_unlocked("publication report 完了")
+            self._render_unlocked(force=True)
+
+    def fail(self) -> None:
+        with self._lock:
+            self.recommendation = "失敗"
+            self._add_event_unlocked("publication report 失敗")
+            self._render_unlocked(force=True)
+
+    def render_text(self) -> str:
+        with self._lock:
+            return self._render_text_unlocked()
+
+    def render(self, force: bool = False) -> None:
+        with self._lock:
+            self._render_unlocked(force=force)
+
+    def _render_text_unlocked(self) -> str:
+        terminal_width = shutil.get_terminal_size((100, 20)).columns
+        name_width = max(18, min(46, terminal_width - 34))
+        percent = int(round(self.step_index / self.total_steps * 100)) if self.total_steps else 0
+        event_lines = self.events or ["-"]
+        lines = [
+            "publication report",
+            "",
+            "段階      %s  %3d%%  %d/%d  %s"
+            % (
+                _progress_bar(self.step_index, self.total_steps),
+                percent,
+                self.step_index,
+                self.total_steps,
+                _shorten_middle(self.step_name, name_width),
+            ),
+            "入力      %d サンプル / PCA出力 %s" % (self.sample_count, self.pca_status),
+            "対象      %s" % self.project,
+            "判定      %s" % self.recommendation,
+            "出力      %s" % _shorten_middle(self.current_output, max(24, terminal_width - 12)),
+            "経過時間  %s" % _format_duration(time.monotonic() - self.started_at),
+            "",
+            "最近のイベント",
+        ]
+        return "\n".join(lines + ["  %s" % line for line in event_lines])
+
+    def _render_unlocked(self, force: bool = False) -> None:
+        if not self.enabled:
+            return
+        now = time.monotonic()
+        if not force and now - self._last_rendered_at < 0.2:
+            return
+        text = self._render_text_unlocked()
+        terminal_width = shutil.get_terminal_size((100, 20)).columns
+        if self._rendered_lines:
+            sys.stderr.write("\r\033[%dA\033[J" % self._rendered_lines)
+        sys.stderr.write(text + "\n")
+        sys.stderr.flush()
+        self._rendered_lines = _screen_line_count(text, terminal_width)
+        self._last_rendered_at = now
+
+    def close(self) -> None:
+        self._closed.set()
+        if self._heartbeat_thread is not None:
+            self._heartbeat_thread.join(timeout=2)
+        self.render(force=True)
+        if self.enabled:
+            sys.stderr.write("\n")
+            sys.stderr.flush()
 
 
 def _read_tsv(path: Path) -> List[Dict[str, str]]:
@@ -1125,9 +1314,7 @@ def _threshold_text(threshold_rows: List[Dict[str, object]]) -> List[str]:
     return lines
 
 
-def generate_publication_report(config, title: Optional[str] = None) -> Dict[str, Path]:
-    plt, HTML = _require_report_dependencies()
-
+def generate_publication_report(config, title: Optional[str] = None, progress_enabled: bool = True) -> Dict[str, Path]:
     project = getattr(config, "project_accession", "project")
     title = title or "%s 論文作成判断レポート" % project
     results_dir = Path(config.results_dir)
@@ -1146,80 +1333,106 @@ def generate_publication_report(config, title: Optional[str] = None) -> Dict[str
         figure_captions=report_dir / "figure_captions.tsv",
         manuscript_text=report_dir / "publication_text_draft.md",
     )
-    paths.report_dir.mkdir(parents=True, exist_ok=True)
-    paths.supplements_dir.mkdir(parents=True, exist_ok=True)
+    dashboard = PublicationReportDashboard(project, paths.report_dir, enabled=progress_enabled)
+    try:
+        dashboard.start_step(1, "依存関係確認")
+        plt, HTML = _require_report_dependencies()
 
-    sample_rows = _read_tsv(results_dir / "sample_qc_summary.tsv")
-    missingness_rows = _read_tsv(cohort_dir / "pca_sample_missingness.tsv")
-    sample_metrics = _sample_metrics(sample_rows)
-    pca_metrics = _pca_metrics(cohort_dir)
-    status, conclusion, reasons = _recommendation(sample_metrics, pca_metrics)
-    sample_publication_rows = _build_sample_publication_rows(sample_rows, missingness_rows, results_dir)
-    pca_interpretation_rows = _pca_interpretation_rows(sample_metrics, pca_metrics)
-    pca_interpretation_rows.extend(_transversion_comparison(cohort_dir))
-    threshold_rows = _pca_threshold_recommendations(cohort_dir, pca_metrics)
-    figures = _generate_report_figures(plt, sample_rows, missingness_rows, cohort_dir, paths.figures_dir)
+        paths.report_dir.mkdir(parents=True, exist_ok=True)
+        paths.supplements_dir.mkdir(parents=True, exist_ok=True)
 
-    summary_rows = [
-        {"metric": "project", "value": project},
-        {"metric": "recommendation", "value": status},
-        {"metric": "conclusion", "value": conclusion},
-        {"metric": "successful_samples", "value": sample_metrics.get("done_count", 0)},
-        {"metric": "median_coverage", "value": _format_number(sample_metrics.get("median_coverage"), 4)},
-        {"metric": "pca_kept_samples", "value": pca_metrics.get("kept_samples", 0)},
-        {"metric": "pca_kept_sites", "value": pca_metrics.get("kept_sites", 0)},
-        {"metric": "ld_pruned_sites", "value": pca_metrics.get("ld_pruned_sites", 0)},
-    ]
-    _write_tsv(paths.summary, summary_rows, ["metric", "value"])
-    _write_tsv(paths.sample_qc, sample_publication_rows)
-    _write_tsv(paths.pca_interpretation, pca_interpretation_rows, ["metric", "value", "interpretation"])
-    _write_tsv(
-        paths.pca_threshold_recommendations,
-        threshold_rows,
-        [
-            "parameter",
-            "current_value",
-            "recommended_value",
-            "action",
-            "kept_at_recommended",
-            "target_min_keep",
-            "basis",
-            "interpretation",
-        ],
-    )
-    _write_tsv(paths.figure_captions, figures, ["figure", "file", "caption"])
-    _write_manuscript_text(
-        paths.manuscript_text,
-        title,
-        status,
-        conclusion,
-        reasons + _threshold_text(threshold_rows),
-        sample_metrics,
-        pca_metrics,
-    )
-    _write_html_report(
-        paths.html,
-        title,
-        status,
-        conclusion,
-        reasons,
-        sample_metrics,
-        pca_metrics,
-        sample_publication_rows,
-        pca_interpretation_rows,
-        threshold_rows,
-        figures,
-        paths.report_dir,
-    )
-    HTML(filename=str(paths.html), base_url=str(paths.report_dir)).write_pdf(str(paths.pdf))
-    logger.info("publication report を出力しました: %s", paths.pdf)
-    return {
-        "pdf": paths.pdf,
-        "html": paths.html,
-        "summary": paths.summary,
-        "sample_qc": paths.sample_qc,
-        "pca_interpretation": paths.pca_interpretation,
-        "pca_threshold_recommendations": paths.pca_threshold_recommendations,
-        "figure_captions": paths.figure_captions,
-        "manuscript_text": paths.manuscript_text,
-    }
+        dashboard.start_step(2, "入力読み込み")
+        sample_rows = _read_tsv(results_dir / "sample_qc_summary.tsv")
+        missingness_rows = _read_tsv(cohort_dir / "pca_sample_missingness.tsv")
+        pca_metrics = _pca_metrics(cohort_dir)
+        dashboard.update_context(sample_count=len(sample_rows), pca_available=bool(pca_metrics.get("has_pca")))
+
+        dashboard.start_step(3, "品質・PCA評価")
+        sample_metrics = _sample_metrics(sample_rows)
+        status, conclusion, reasons = _recommendation(sample_metrics, pca_metrics)
+        sample_publication_rows = _build_sample_publication_rows(sample_rows, missingness_rows, results_dir)
+        pca_interpretation_rows = _pca_interpretation_rows(sample_metrics, pca_metrics)
+        pca_interpretation_rows.extend(_transversion_comparison(cohort_dir))
+        threshold_rows = _pca_threshold_recommendations(cohort_dir, pca_metrics)
+        dashboard.update_context(sample_count=int(sample_metrics.get("done_count") or len(sample_rows)), recommendation=status)
+
+        dashboard.start_step(4, "図作成")
+        figures = _generate_report_figures(plt, sample_rows, missingness_rows, cohort_dir, paths.figures_dir)
+        dashboard.update_context(output=paths.figures_dir)
+
+        dashboard.start_step(5, "補足表出力")
+        summary_rows = [
+            {"metric": "project", "value": project},
+            {"metric": "recommendation", "value": status},
+            {"metric": "conclusion", "value": conclusion},
+            {"metric": "successful_samples", "value": sample_metrics.get("done_count", 0)},
+            {"metric": "median_coverage", "value": _format_number(sample_metrics.get("median_coverage"), 4)},
+            {"metric": "pca_kept_samples", "value": pca_metrics.get("kept_samples", 0)},
+            {"metric": "pca_kept_sites", "value": pca_metrics.get("kept_sites", 0)},
+            {"metric": "ld_pruned_sites", "value": pca_metrics.get("ld_pruned_sites", 0)},
+        ]
+        _write_tsv(paths.summary, summary_rows, ["metric", "value"])
+        _write_tsv(paths.sample_qc, sample_publication_rows)
+        _write_tsv(paths.pca_interpretation, pca_interpretation_rows, ["metric", "value", "interpretation"])
+        _write_tsv(
+            paths.pca_threshold_recommendations,
+            threshold_rows,
+            [
+                "parameter",
+                "current_value",
+                "recommended_value",
+                "action",
+                "kept_at_recommended",
+                "target_min_keep",
+                "basis",
+                "interpretation",
+            ],
+        )
+        _write_tsv(paths.figure_captions, figures, ["figure", "file", "caption"])
+        dashboard.update_context(output=paths.supplements_dir)
+
+        dashboard.start_step(6, "本文・HTML作成")
+        _write_manuscript_text(
+            paths.manuscript_text,
+            title,
+            status,
+            conclusion,
+            reasons + _threshold_text(threshold_rows),
+            sample_metrics,
+            pca_metrics,
+        )
+        _write_html_report(
+            paths.html,
+            title,
+            status,
+            conclusion,
+            reasons,
+            sample_metrics,
+            pca_metrics,
+            sample_publication_rows,
+            pca_interpretation_rows,
+            threshold_rows,
+            figures,
+            paths.report_dir,
+        )
+        dashboard.update_context(output=paths.html)
+
+        dashboard.start_step(7, "PDF変換")
+        HTML(filename=str(paths.html), base_url=str(paths.report_dir)).write_pdf(str(paths.pdf))
+        dashboard.finish(status)
+        logger.info("publication report を出力しました: %s", paths.pdf)
+        return {
+            "pdf": paths.pdf,
+            "html": paths.html,
+            "summary": paths.summary,
+            "sample_qc": paths.sample_qc,
+            "pca_interpretation": paths.pca_interpretation,
+            "pca_threshold_recommendations": paths.pca_threshold_recommendations,
+            "figure_captions": paths.figure_captions,
+            "manuscript_text": paths.manuscript_text,
+        }
+    except Exception:
+        dashboard.fail()
+        raise
+    finally:
+        dashboard.close()

@@ -602,6 +602,25 @@ python main.py \
 
 `--make-report` を付けると、sample QC、PCA/MDS、欠損率、論文に載せる候補図をまとめた解析報告書を作ります。これは論文本文を自動完成させるものではなく、「このデータを論文作成に進めるべきか」を判断するための材料です。
 
+実行中は publication report 専用の固定表示ダッシュボードが出ます。
+
+```text
+publication report
+
+段階      [############------------------]   43%  3/7  品質・PCA評価
+入力      34 サンプル / PCA出力 あり
+対象      ancient
+判定      論文利用候補（注意付き）
+出力      data/results/ancient/report
+経過時間  約 12秒
+
+最近のイベント
+  18:02:10  開始: 入力読み込み
+  18:02:11  開始: 品質・PCA評価
+```
+
+段階は `依存関係確認 -> 入力読み込み -> 品質・PCA評価 -> 図作成 -> 補足表出力 -> 本文・HTML作成 -> PDF変換` の順に進みます。`--no-progress` を付けた場合、この固定表示は出ません。
+
 ```sh
 python main.py \
   --fastq_dir ./data/raw_data/modern \

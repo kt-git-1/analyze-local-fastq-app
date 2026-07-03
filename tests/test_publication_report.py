@@ -230,3 +230,22 @@ def test_pca_threshold_recommendations_from_matrix(tmp_path):
     assert by_param["pca_max_sample_missing"]["action"] == "tighten"
     assert by_param["pca_max_site_missing"]["recommended_value"] == "0.700"
     assert "厳しい" in by_param["pca_max_sample_missing"]["interpretation"]
+
+
+def test_publication_report_dashboard_text_is_japanese(tmp_path):
+    dashboard = publication_report.PublicationReportDashboard("ancient", tmp_path / "report", enabled=False)
+
+    dashboard.start_step(2, "入力読み込み")
+    dashboard.update_context(
+        sample_count=34,
+        pca_available=True,
+        recommendation="publishable_with_caution",
+    )
+
+    text = dashboard.render_text()
+
+    assert "publication report" in text
+    assert "段階" in text
+    assert "入力      34 サンプル / PCA出力 あり" in text
+    assert "判定      論文利用候補（注意付き）" in text
+    assert "開始: 入力読み込み" in text
