@@ -113,6 +113,22 @@ def _metric_label(metric: object) -> str:
     return METRIC_LABELS.get(text, text)
 
 
+def _safe_filename_part(value: object, fallback: str = "project") -> str:
+    text = str(value or "").strip()
+    chars = []
+    for char in text:
+        if char.isalnum() or char in ("-", "_", "."):
+            chars.append(char)
+        elif char.isspace():
+            chars.append("_")
+    safe = "".join(chars).strip("._-")
+    return safe or fallback
+
+
+def _report_stem(project: object) -> str:
+    return "publication_report_%s" % _safe_filename_part(project)
+
+
 @dataclass
 class ReportPaths:
     report_dir: Path
@@ -383,6 +399,10 @@ def _truthy(value: str) -> bool:
     return str(value).lower() in ("true", "1", "yes", "y")
 
 
+def _metric_value(primary: Dict[str, str], fallback: Dict[str, str], key: str) -> str:
+    return primary.get(key) or fallback.get(key) or ""
+
+
 def _sample_metrics(sample_rows: List[Dict[str, str]]) -> Dict[str, object]:
     done_rows = [row for row in sample_rows if _truthy(row.get("done", ""))]
     coverages = [
@@ -435,19 +455,21 @@ def _pca_metrics(cohort_dir: Path) -> Dict[str, object]:
     ]
     metrics: Dict[str, object] = {
         "has_pca": bool(report or variance),
-        "input_samples": _to_int(report.get("input_samples")),
-        "kept_samples": _to_int(report.get("kept_samples")),
-        "removed_samples": _to_int(report.get("removed_samples")),
-        "input_sites": _to_int(report.get("input_sites")),
-        "kept_sites": _to_int(report.get("kept_sites")),
-        "ld_pruned_sites": _to_int(report.get("ld_pruned_sites")),
-        "median_missing_rate": median(missing_rates) if missing_rates else _to_float(report.get("median_missing_rate")),
-        "mean_missing_rate": _to_float(report.get("mean_missing_rate")),
-        "pc1": _to_float(report.get("PC1_explained")),
-        "pc2": _to_float(report.get("PC2_explained")),
-        "pc3": _to_float(report.get("PC3_explained")),
-        "pc4": _to_float(report.get("PC4_explained")),
-        "transversion_only": report.get("transversion_only", ""),
+        "input_samples": _to_int(_metric_value(report, qc_summary, "input_samples")),
+        "kept_samples": _to_int(_metric_value(report, qc_summary, "kept_samples")),
+        "removed_samples": _to_int(_metric_value(report, qc_summary, "removed_samples")),
+        "input_sites": _to_int(_metric_value(report, qc_summary, "input_sites")),
+        "kept_sites": _to_int(_metric_value(report, qc_summary, "kept_sites")),
+        "ld_pruned_sites": _to_int(_metric_value(report, qc_summary, "ld_pruned_sites")),
+        "median_missing_rate": median(missing_rates)
+        if missing_rates
+        else _to_float(_metric_value(report, qc_summary, "median_missing_rate")),
+        "mean_missing_rate": _to_float(_metric_value(report, qc_summary, "mean_missing_rate")),
+        "pc1": _to_float(_metric_value(report, qc_summary, "PC1_explained")),
+        "pc2": _to_float(_metric_value(report, qc_summary, "PC2_explained")),
+        "pc3": _to_float(_metric_value(report, qc_summary, "PC3_explained")),
+        "pc4": _to_float(_metric_value(report, qc_summary, "PC4_explained")),
+        "transversion_only": _metric_value(report, qc_summary, "transversion_only"),
         "max_sample_missing": _to_float(qc_summary.get("max_sample_missing")),
         "max_site_missing": _to_float(qc_summary.get("max_site_missing")),
         "data_type": qc_summary.get("data_type", ""),
@@ -1179,6 +1201,7 @@ def _write_html_report(
   </div>
 
   <h2>サンプル品質評価</h2>
+  <p class="note">PDF本文では主要列のみ表示します。damage指標、insert size、詳細QCメモを含む全列は supplements/sample_publication_qc.tsv を確認してください。</p>
   {sample_table}
 
   <h2>集団遺伝学的評価</h2>
@@ -1207,16 +1230,11 @@ def _write_html_report(
             [
                 "sample",
                 "publication_quality",
-                "include_in_publication",
                 "mean_coverage",
                 "mapping_rate",
                 "duplication_rate",
-                "median_insert_size",
-                "damage_ctot_5p_first",
-                "damage_gtoa_3p_first",
                 "pca_kept",
                 "pca_missing_rate",
-                "qc_notes",
             ],
         ),
         pca_table=_html_table(pca_interpretation_rows, ["metric", "value", "interpretation"], limit=50),
@@ -1349,12 +1367,13 @@ def generate_publication_report(config, title: Optional[str] = None, progress_en
     results_dir = Path(config.results_dir)
     cohort_dir = results_dir / "cohort"
     report_dir = results_dir / "report"
+    report_stem = _report_stem(project)
     paths = ReportPaths(
         report_dir=report_dir,
         figures_dir=report_dir / "figures",
         supplements_dir=report_dir / "supplements",
-        html=report_dir / "publication_report.html",
-        pdf=report_dir / "publication_report.pdf",
+        html=report_dir / ("%s.html" % report_stem),
+        pdf=report_dir / ("%s.pdf" % report_stem),
         summary=report_dir / "publication_summary.tsv",
         sample_qc=report_dir / "supplements" / "sample_publication_qc.tsv",
         pca_interpretation=report_dir / "supplements" / "pca_interpretation.tsv",

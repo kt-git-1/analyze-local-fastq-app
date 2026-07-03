@@ -204,6 +204,12 @@ def test_html_table_uses_japanese_labels():
     assert "未実行" in html
 
 
+def test_report_stem_includes_project_name_safely():
+    assert publication_report._report_stem("ancient") == "publication_report_ancient"
+    assert publication_report._report_stem("modern horse") == "publication_report_modern_horse"
+    assert publication_report._report_stem("../ancient/report") == "publication_report_ancientreport"
+
+
 def test_pca_threshold_recommendations_from_matrix(tmp_path):
     cohort = tmp_path / "cohort"
     cohort.mkdir()
@@ -230,6 +236,25 @@ def test_pca_threshold_recommendations_from_matrix(tmp_path):
     assert by_param["pca_max_sample_missing"]["action"] == "tighten"
     assert by_param["pca_max_site_missing"]["recommended_value"] == "0.700"
     assert "厳しい" in by_param["pca_max_sample_missing"]["interpretation"]
+
+
+def test_pca_metrics_falls_back_to_qc_summary(tmp_path):
+    cohort = tmp_path / "cohort"
+    cohort.mkdir()
+    (cohort / "pca_qc_summary.tsv").write_text(
+        "metric\tvalue\n"
+        "kept_samples\t32\n"
+        "kept_sites\t24956\n"
+        "ld_pruned_sites\t3947\n"
+        "data_type\tancient\n"
+    )
+
+    metrics = publication_report._pca_metrics(cohort)
+
+    assert metrics["kept_samples"] == 32
+    assert metrics["kept_sites"] == 24956
+    assert metrics["ld_pruned_sites"] == 3947
+    assert metrics["data_type"] == "ancient"
 
 
 def test_publication_report_dashboard_text_is_japanese(tmp_path):

@@ -657,8 +657,8 @@ python main.py \
 
 ```text
 data/results/<project>/report/
-  publication_report.pdf
-  publication_report.html
+  publication_report_<project>.pdf
+  publication_report_<project>.html
   publication_summary.tsv
   publication_text_draft.md
   figure_captions.tsv
@@ -754,8 +754,8 @@ data/
           ...
           pca_plots.tsv
     report/                         # --make-report 実行時
-      publication_report.pdf
-      publication_report.html
+      publication_report_<project>.pdf
+      publication_report_<project>.html
       publication_summary.tsv
       publication_text_draft.md
       figure_captions.tsv
@@ -796,7 +796,7 @@ data/
 | `pca_variance.tsv` | 各PCの固有値と説明分散 |
 | `mds.tsv` | MDS座標 |
 | `pca/plots/pca_plots.tsv` | 自動生成されたPC1-4散布図PNG/PDFの一覧 |
-| `report/publication_report.pdf` | 論文作成判断用の解析報告書 |
+| `report/publication_report_<project>.pdf` | 論文作成判断用の解析報告書。`<project>` には `ancient` や `modern` などの結果ディレクトリ名が入る |
 | `report/publication_text_draft.md` | 論文本文のたたき台として使える文章 |
 | `report/supplements/sample_publication_qc.tsv` | 論文補足表向けのsample別QCと採用判断 |
 | `report/supplements/pca_threshold_recommendations.tsv` | PCA欠損率閾値の推奨候補 |
