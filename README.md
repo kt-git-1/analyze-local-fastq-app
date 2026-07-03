@@ -803,6 +803,8 @@ data/
 
 PCA stageでは、`PC1/PC2`, `PC1/PC3`, `PC1/PC4`, `PC2/PC3`, `PC2/PC4`, `PC3/PC4` のPNG/PDFを `pca/plots/` に自動出力します。`matplotlib` がない環境ではPCA本体は継続し、plotだけスキップします。
 
+自動生成されるPCA散布図は、sample名prefixで色分けし、群ごとの重心を `X` で表示します。`sample_qc_summary.tsv` と `pca_sample_missingness.tsv` がある場合は、点サイズにcoverage、赤枠に高PCA欠損率を反映し、低coverageまたは高欠損のsampleだけラベル表示します。既存plotがある場合は再利用されるため、図だけ更新したい場合は `--force` 付きでPCA stageを再実行してください。
+
 PCA散布図を手動でPNG/PDFに作り直す場合:
 
 ```sh
@@ -839,6 +841,9 @@ python scripts/plot_pca_scores.py \
   data/results/ancient/cohort/pca/pca_scores.tsv \
   --variance data/results/ancient/cohort/pca/pca_variance.tsv \
   --auto-group prefix \
+  --sample-qc data/results/ancient/sample_qc_summary.tsv \
+  --missingness data/results/ancient/cohort/pca_sample_missingness.tsv \
+  --label-qc-outliers \
   --all-pairs 4 \
   --label-top-n 5 \
   --out-prefix data/results/ancient/cohort/pca/plots

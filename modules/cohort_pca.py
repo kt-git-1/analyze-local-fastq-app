@@ -1398,6 +1398,11 @@ def _generate_pca_plots(
             plot_dir,
             4,
             auto_group="prefix",
+            sample_qc_path=pca_dir.parent.parent / "sample_qc_summary.tsv",
+            missingness_path=pca_dir.parent / "pca_sample_missingness.tsv",
+            label_qc_outliers=True,
+            high_missing_threshold=0.90,
+            show_centroids=True,
         )
     except SystemExit as exc:
         logger.warning("PCA plotを作成できませんでした: %s", exc)
@@ -2006,7 +2011,6 @@ def run_cohort_pca(config, samples: Iterable[str], *, force: bool = False) -> Di
             logger.info("再開: 既存Python PCA/MDS出力を使用します: %s", pca_dir)
         else:
             pca_scores, pca_variance, mds = run_pca_and_mds(filtered_matrix, pca_dir)
-    pca_plots = _generate_pca_plots(pca_scores, pca_variance, pca_dir, force=force)
     progress.start_stage(6, "PCA QC summary 出力")
     qc_summary = _write_qc_summary(
         analysis_dir / "pca_qc_summary.tsv",
@@ -2041,6 +2045,7 @@ def run_cohort_pca(config, samples: Iterable[str], *, force: bool = False) -> Di
         sample_missingness,
         ld_pruned_sites=ld_pruned_sites,
     )
+    pca_plots = _generate_pca_plots(pca_scores, pca_variance, pca_dir, force=force)
 
     progress.start_stage(7, "完了")
     progress.finish()

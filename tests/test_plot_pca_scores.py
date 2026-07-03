@@ -48,12 +48,47 @@ def test_label_indices_selects_farthest_points():
     assert plot_pca_scores._label_indices([0.0, 2.0, 1.0], [0.0, 0.0, 2.0], 2) == [2, 1]
 
 
+def test_qc_label_indices_selects_low_coverage_and_high_missingness():
+    plot_pca_scores = _load_plot_module()
+
+    indices = plot_pca_scores._qc_label_indices(
+        ["S1", "S2", "S3"],
+        {"S1": {"coverage": 0.05}, "S2": {"coverage": 0.5}, "S3": {"coverage": 0.3}},
+        {"S1": 0.2, "S2": 0.97, "S3": 0.4},
+        0.95,
+        0.10,
+    )
+
+    assert indices == [0, 1]
+
+
+def test_coverage_sizes_scale_by_coverage():
+    plot_pca_scores = _load_plot_module()
+
+    sizes = plot_pca_scores._coverage_sizes(
+        ["S1", "S2", "S3"],
+        {"S1": {"coverage": 0.1}, "S2": {"coverage": 1.0}},
+    )
+
+    assert sizes[0] < sizes[1]
+    assert sizes[2] == 42
+
+
 def test_plot_pca_pairs_generates_all_pairs(monkeypatch, tmp_path):
     plot_pca_scores = _load_plot_module()
     calls = []
 
     def fake_plot_pca(scores, variance, out_prefix, x_component, y_component, label_samples, **kwargs):
-        calls.append((x_component, y_component, out_prefix.name, kwargs.get("auto_group"), kwargs.get("label_top_n")))
+        calls.append(
+            (
+                x_component,
+                y_component,
+                out_prefix.name,
+                kwargs.get("auto_group"),
+                kwargs.get("label_top_n"),
+                kwargs.get("label_qc_outliers"),
+            )
+        )
         return tmp_path / ("%s.png" % out_prefix.name), tmp_path / ("%s.pdf" % out_prefix.name)
 
     monkeypatch.setattr(plot_pca_scores, "plot_pca", fake_plot_pca)
@@ -65,6 +100,7 @@ def test_plot_pca_pairs_generates_all_pairs(monkeypatch, tmp_path):
         4,
         auto_group="prefix",
         label_top_n=5,
+        label_qc_outliers=True,
     )
 
     assert [call[:2] for call in calls] == [
@@ -75,5 +111,5 @@ def test_plot_pca_pairs_generates_all_pairs(monkeypatch, tmp_path):
         ("PC2", "PC4"),
         ("PC3", "PC4"),
     ]
-    assert calls[0][2:] == ("pca_PC1_PC2", "prefix", 5)
+    assert calls[0][2:] == ("pca_PC1_PC2", "prefix", 5, True)
     assert len(outputs) == 6

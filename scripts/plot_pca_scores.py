@@ -49,6 +49,39 @@ def _read_metadata(path, sample_column):
         return {row[sample_column]: row for row in reader if row.get(sample_column)}
 
 
+def _to_float(value):
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    text = text.replace(",", "").rstrip("%").rstrip("X")
+    try:
+        return float(text)
+    except ValueError:
+        return None
+
+
+def _read_sample_qc(path):
+    if not path or not path.exists():
+        return {}
+    rows = _read_metadata(path, "sample")
+    qc = {}
+    for sample, row in rows.items():
+        qc[sample] = {
+            "coverage": _to_float(row.get("qualimap_mean_coverage")),
+            "mapping_rate": _to_float(row.get("qualimap_mapping_rate")),
+        }
+    return qc
+
+
+def _read_missingness(path):
+    if not path or not path.exists():
+        return {}
+    rows = _read_metadata(path, "sample")
+    return {sample: _to_float(row.get("missing_rate")) for sample, row in rows.items()}
+
+
 def _group_values(samples, metadata, color_by):
     if not metadata:
         return []
@@ -93,9 +126,45 @@ def _group_colors(group_count):
     return [cmap(idx % 20) for idx in range(group_count)]
 
 
-def _scatter_by_group(ax, x_values, y_values, groups, legend_title):
+def _coverage_sizes(samples, sample_qc):
+    coverages = [sample_qc.get(sample, {}).get("coverage") for sample in samples]
+    numeric = [value for value in coverages if value is not None]
+    if not numeric:
+        return [64 for _sample in samples]
+    min_cov = min(numeric)
+    max_cov = max(numeric)
+    if max_cov == min_cov:
+        return [72 for _sample in samples]
+    sizes = []
+    for value in coverages:
+        if value is None:
+            sizes.append(42)
+            continue
+        scaled = (value - min_cov) / (max_cov - min_cov)
+        sizes.append(42 + (scaled ** 0.5) * 110)
+    return sizes
+
+
+def _high_missing_flags(samples, missingness, threshold):
+    return [(missingness.get(sample) or 0.0) >= threshold for sample in samples]
+
+
+def _scatter_by_group(
+    ax,
+    x_values,
+    y_values,
+    groups,
+    legend_title,
+    sizes=None,
+    high_missing=None,
+    draw_centroids=True,
+):
+    sizes = sizes or [58 for _value in x_values]
+    high_missing = high_missing or [False for _value in x_values]
     if not groups:
-        ax.scatter(x_values, y_values, s=54, alpha=0.9, edgecolors="white", linewidths=0.7)
+        edgecolors = ["#CC3311" if flag else "white" for flag in high_missing]
+        linewidths = [1.5 if flag else 0.7 for flag in high_missing]
+        ax.scatter(x_values, y_values, s=sizes, alpha=0.9, edgecolors=edgecolors, linewidths=linewidths)
         return
 
     group_order = []
@@ -107,16 +176,39 @@ def _scatter_by_group(ax, x_values, y_values, groups, legend_title):
     colors = _group_colors(len(group_order))
     for idx, group in enumerate(group_order):
         indices = [row_idx for row_idx, value in enumerate(groups) if value == group]
+        edgecolors = ["#CC3311" if high_missing[row_idx] else "white" for row_idx in indices]
+        linewidths = [1.5 if high_missing[row_idx] else 0.75 for row_idx in indices]
         ax.scatter(
             [x_values[row_idx] for row_idx in indices],
             [y_values[row_idx] for row_idx in indices],
-            s=58,
+            s=[sizes[row_idx] for row_idx in indices],
             alpha=0.92,
-            edgecolors="white",
-            linewidths=0.75,
+            edgecolors=edgecolors,
+            linewidths=linewidths,
             label=group,
             color=colors[idx],
         )
+        if draw_centroids and len(indices) >= 2:
+            centroid_x = sum(x_values[row_idx] for row_idx in indices) / len(indices)
+            centroid_y = sum(y_values[row_idx] for row_idx in indices) / len(indices)
+            ax.scatter(
+                [centroid_x],
+                [centroid_y],
+                marker="X",
+                s=130,
+                color=colors[idx],
+                edgecolors="#111111",
+                linewidths=1.0,
+                zorder=5,
+            )
+            ax.annotate(
+                group,
+                (centroid_x, centroid_y),
+                xytext=(5, 5),
+                textcoords="offset points",
+                fontsize=7,
+                fontweight="bold",
+            )
     ax.legend(title=legend_title, loc="best", fontsize=8, title_fontsize=9, frameon=True)
 
 
@@ -131,6 +223,18 @@ def _label_indices(x_values, y_values, label_top_n):
     return ranked[:label_top_n]
 
 
+def _qc_label_indices(samples, sample_qc, missingness, max_missing_rate, min_coverage):
+    indices = []
+    for idx, sample in enumerate(samples):
+        missing_rate = missingness.get(sample)
+        coverage = sample_qc.get(sample, {}).get("coverage")
+        if missing_rate is not None and missing_rate >= max_missing_rate:
+            indices.append(idx)
+        elif coverage is not None and coverage <= min_coverage:
+            indices.append(idx)
+    return indices
+
+
 def plot_pca(
     scores_path,
     variance_path,
@@ -143,6 +247,13 @@ def plot_pca(
     sample_column="sample",
     auto_group=None,
     label_top_n=None,
+    sample_qc_path=None,
+    missingness_path=None,
+    label_qc_outliers=False,
+    qc_label_max_missing=0.95,
+    qc_label_min_coverage=0.10,
+    high_missing_threshold=0.90,
+    show_centroids=True,
 ):
     try:
         import matplotlib
@@ -157,6 +268,8 @@ def plot_pca(
     rows = _read_scores(scores_path)
     variance = _read_variance(variance_path)
     metadata = _read_metadata(metadata_path, sample_column)
+    sample_qc = _read_sample_qc(sample_qc_path)
+    missingness = _read_missingness(missingness_path)
     if color_by and metadata:
         first_row = next(iter(metadata.values()))
         if color_by not in first_row:
@@ -176,7 +289,18 @@ def plot_pca(
         legend_title = color_by or "group"
 
     fig, ax = plt.subplots(figsize=(8, 6))
-    _scatter_by_group(ax, x_values, y_values, groups, legend_title)
+    sizes = _coverage_sizes(samples, sample_qc)
+    high_missing = _high_missing_flags(samples, missingness, high_missing_threshold)
+    _scatter_by_group(
+        ax,
+        x_values,
+        y_values,
+        groups,
+        legend_title,
+        sizes=sizes,
+        high_missing=high_missing,
+        draw_centroids=show_centroids,
+    )
     ax.axhline(0, color="#999999", linewidth=0.7, zorder=0)
     ax.axvline(0, color="#999999", linewidth=0.7, zorder=0)
     ax.set_xlabel(_axis_label(x_component, variance))
@@ -184,7 +308,16 @@ def plot_pca(
     ax.set_title("PCA scatter")
     ax.grid(True, color="#dddddd", linewidth=0.6, alpha=0.7)
 
-    label_target_indices = range(len(samples)) if label_samples else _label_indices(x_values, y_values, label_top_n)
+    if label_samples:
+        label_target_indices = list(range(len(samples)))
+    else:
+        label_target_indices = _label_indices(x_values, y_values, label_top_n)
+        if label_qc_outliers:
+            label_target_indices = sorted(
+                set(label_target_indices).union(
+                    _qc_label_indices(samples, sample_qc, missingness, qc_label_max_missing, qc_label_min_coverage)
+                )
+            )
     for idx in label_target_indices:
         ax.annotate(
             samples[idx],
@@ -192,6 +325,17 @@ def plot_pca(
             xytext=(3, 3),
             textcoords="offset points",
             fontsize=7,
+        )
+
+    if sample_qc or missingness:
+        ax.text(
+            0.01,
+            0.01,
+            "点サイズ: coverage / 赤枠: PCA欠損率 %.0f%%以上" % (high_missing_threshold * 100.0),
+            transform=ax.transAxes,
+            fontsize=7,
+            color="#555555",
+            va="bottom",
         )
 
     fig.tight_layout()
@@ -215,6 +359,13 @@ def plot_pca_pairs(
     sample_column="sample",
     auto_group=None,
     label_top_n=None,
+    sample_qc_path=None,
+    missingness_path=None,
+    label_qc_outliers=False,
+    qc_label_max_missing=0.95,
+    qc_label_min_coverage=0.10,
+    high_missing_threshold=0.90,
+    show_centroids=True,
 ):
     outputs = []
     for left, right in combinations(range(1, pc_count + 1), 2):
@@ -234,6 +385,13 @@ def plot_pca_pairs(
                 sample_column=sample_column,
                 auto_group=auto_group,
                 label_top_n=label_top_n,
+                sample_qc_path=sample_qc_path,
+                missingness_path=missingness_path,
+                label_qc_outliers=label_qc_outliers,
+                qc_label_max_missing=qc_label_max_missing,
+                qc_label_min_coverage=qc_label_min_coverage,
+                high_missing_threshold=high_missing_threshold,
+                show_centroids=show_centroids,
             )
         )
     return outputs
@@ -261,6 +419,13 @@ def main():
     parser.add_argument("--metadata", type=Path, default=None, help="sample情報を持つTSV。sample列でpca_scores.tsvと結合します。")
     parser.add_argument("--color-by", default=None, help="metadata TSV内の色分け列名。例: group, population, batch")
     parser.add_argument("--sample-column", default="sample", help="metadata TSV内のsample名列。デフォルト: sample")
+    parser.add_argument("--sample-qc", type=Path, default=None, help="sample_qc_summary.tsv。指定するとcoverageを点サイズに反映します。")
+    parser.add_argument("--missingness", type=Path, default=None, help="pca_sample_missingness.tsv。指定すると高欠損sampleを赤枠表示します。")
+    parser.add_argument("--label-qc-outliers", action="store_true", help="低coverage/高PCA欠損sampleだけサンプル名ラベルを表示します。")
+    parser.add_argument("--qc-label-max-missing", type=float, default=0.95, help="このPCA欠損率以上をラベル表示します。")
+    parser.add_argument("--qc-label-min-coverage", type=float, default=0.10, help="このcoverage以下をラベル表示します。")
+    parser.add_argument("--high-missing-threshold", type=float, default=0.90, help="このPCA欠損率以上を赤枠表示します。")
+    parser.add_argument("--no-centroids", action="store_true", help="群ごとの重心マーカーを表示しません。")
     parser.add_argument(
         "--auto-group",
         choices=["prefix"],
@@ -290,6 +455,13 @@ def main():
             sample_column=args.sample_column,
             auto_group=args.auto_group,
             label_top_n=args.label_top_n,
+            sample_qc_path=args.sample_qc,
+            missingness_path=args.missingness,
+            label_qc_outliers=args.label_qc_outliers,
+            qc_label_max_missing=args.qc_label_max_missing,
+            qc_label_min_coverage=args.qc_label_min_coverage,
+            high_missing_threshold=args.high_missing_threshold,
+            show_centroids=not args.no_centroids,
         ):
             print("PNG: %s" % png_path)
             print("PDF: %s" % pdf_path)
@@ -310,6 +482,13 @@ def main():
         sample_column=args.sample_column,
         auto_group=args.auto_group,
         label_top_n=args.label_top_n,
+        sample_qc_path=args.sample_qc,
+        missingness_path=args.missingness,
+        label_qc_outliers=args.label_qc_outliers,
+        qc_label_max_missing=args.qc_label_max_missing,
+        qc_label_min_coverage=args.qc_label_min_coverage,
+        high_missing_threshold=args.high_missing_threshold,
+        show_centroids=not args.no_centroids,
     )
     print("PNG: %s" % png_path)
     print("PDF: %s" % pdf_path)
