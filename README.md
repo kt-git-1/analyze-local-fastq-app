@@ -26,7 +26,7 @@ FASTQ の取得、前処理、BWA マッピング、BAM 処理、QC、VCF 出力
   - [EIGENSOFTを使う通常経路](#eigensoftを使う通常経路)
   - [Python fallback](#python-fallback)
   - [PCA QCパラメータ](#pca-qcパラメータ)
-- [論文作成判断レポート](#論文作成判断レポート)
+- [解析結果評価レポート](#解析結果評価レポート)
 - [出力](#出力)
 - [チェックポイントと再開](#チェックポイントと再開)
 - [サンプル並列実行](#サンプル並列実行)
@@ -66,7 +66,7 @@ FASTQ の取得、前処理、BWA マッピング、BAM 処理、QC、VCF 出力
 - `--parallel_samples` でsample単位に並列実行する
 - ancient sampleではfinal dedup BAMからpseudo-haploid matrixを作り、cohort PCA/MDSを実行する
 - modern sampleではfinal dedup BAMからdiploid genotype matrixを作り、cohort PCA/MDSを実行する
-- サンプル品質、PCA結果、論文作成可否の判断材料をPDF/HTML/補足表として出力する
+- サンプル品質、PCA結果、追加検証の必要性をPDF/HTML/補足表として評価する
 
 ## 実行前の確認
 
@@ -545,7 +545,7 @@ python main.py \
 
 ### PCA QCパラメータ
 
-通常はプリセットを使うと、PCA/MDS、PCA図、論文作成判断レポートまで短いコマンドで実行できます。
+通常はプリセットを使うと、PCA/MDS、PCA図、解析結果評価レポートまで短いコマンドで実行できます。
 
 ```sh
 python main.py \
@@ -613,9 +613,9 @@ python main.py \
 | `--pca-ld-step` | PLINK `--indep-pairwise` のstep size |
 | `--pca-ld-r2` | PLINK `--indep-pairwise` のr2閾値 |
 
-## 論文作成判断レポート
+## 解析結果評価レポート
 
-`--make-report` を付けると、sample QC、PCA/MDS、欠損率、解析図をまとめた解析報告書を作ります。これは論文本文を自動完成させるものではなく、「このデータを論文作成に進めるべきか」を判断するための材料です。
+`--make-report` を付けると、sample QC、PCA/MDS、欠損率、解析図をまとめた解析結果評価レポートを作ります。これは論文本文を自動完成させるものではなく、解析結果の品質、解釈可能性、追加検証の必要性を確認するための材料です。
 
 実行中は publication report 専用の固定表示ダッシュボードが出ます。
 
@@ -652,7 +652,7 @@ python main.py \
   --base_dir ./data \
   --reference_genome ./data/reference/equCab3.nochrUn.fa \
   --preset modern-report \
-  --report-title "modern horse 論文作成判断レポート"
+  --report-title "modern horse 解析結果評価レポート"
 ```
 
 出力:
@@ -817,7 +817,7 @@ data/
 | `pca_variance.tsv` | 各PCの固有値と説明分散 |
 | `mds.tsv` | MDS座標 |
 | `pca/plots/pca_plots.tsv` | 自動生成されたPC1-4散布図PNG/PDFの一覧 |
-| `report/publication_report_<project>.pdf` | 論文作成判断用の解析報告書。`<project>` には `ancient` や `modern` などの結果ディレクトリ名が入る |
+| `report/publication_report_<project>.pdf` | 解析結果評価用の報告書。`<project>` には `ancient` や `modern` などの結果ディレクトリ名が入る |
 | `report/publication_text_draft.md` | 論文本文のたたき台として使える文章 |
 | `report/supplements/sample_publication_qc.tsv` | 論文補足表向けのsample別QCと採用判断 |
 | `report/supplements/pca_threshold_recommendations.tsv` | PCA欠損率閾値の推奨候補 |
@@ -983,7 +983,7 @@ python main.py \
 | `--threads` | 解析ツールに渡すスレッド数 | `20` |
 | `--parallel_samples` | 同時に解析するsample数 | `1` |
 | `--run-pca` | 全sample完了後にcohort PCA/MDS stageを実行する | `False` |
-| `--make-report` | 解析後に論文作成判断用PDF/HTML/補足表を作成する | `False` |
+| `--make-report` | 解析後に解析結果評価用PDF/HTML/補足表を作成する | `False` |
 | `--report-title` | `--make-report` の報告書タイトル | `None` |
 | `--pca-sites` | PCA/MDSで比較する共通SNPリスト | `None` |
 | `--pca-engine` | PCA実行エンジン (`eigensoft` / `python`) | `eigensoft` |

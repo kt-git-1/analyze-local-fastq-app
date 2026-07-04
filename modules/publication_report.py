@@ -1314,7 +1314,7 @@ def _write_manuscript_text(
     lines = [
         "# %s" % title,
         "",
-        "## 論文作成判断",
+        "## 解析結果評価",
         "",
         "- 判定: %s (`%s`)" % (STATUS_LABELS.get(status, status), status),
         "- 結論: %s" % conclusion,
@@ -1420,7 +1420,7 @@ def _write_html_report(
   <h2 id="conclusion">結論</h2>
   <p>{conclusion}</p>
   <ul>{reason_items}</ul>
-  <p class="note">この報告書は論文作成判断のための自動要約です。PCAのみで強い集団史を主張せず、必要に応じてf-statistics、qpAdm、admixture graphで検証してください。</p>
+  <p class="note">この報告書は解析結果評価のための自動要約です。PCAのみで強い集団史を主張せず、必要に応じてf-statistics、qpAdm、admixture graphで検証してください。</p>
 
   <h2 id="summary">主要指標</h2>
   <div class="summary-grid">
@@ -1611,7 +1611,7 @@ def _threshold_text(threshold_rows: List[Dict[str, object]]) -> List[str]:
 
 def generate_publication_report(config, title: Optional[str] = None, progress_enabled: bool = True) -> Dict[str, Path]:
     project = getattr(config, "project_accession", "project")
-    title = title or "%s 論文作成判断レポート" % project
+    title = title or "%s 解析結果評価レポート" % project
     results_dir = Path(config.results_dir)
     cohort_dir = results_dir / "cohort"
     report_dir = results_dir / "report"

@@ -140,7 +140,7 @@ def test_parse_args_applies_ancient_report_preset(monkeypatch, tmp_path):
     assert args.pca_max_sample_missing == 0.99
     assert args.pca_max_site_missing == 0.97
     assert args.pca_exclude_sex_chr is True
-    assert args.report_title == "ancient horse 論文作成判断レポート"
+    assert args.report_title == "ancient horse 解析結果評価レポート"
 
 
 def test_parse_args_preset_keeps_explicit_overrides(monkeypatch, tmp_path):

@@ -274,7 +274,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--make-report",
         action="store_true",
-        help="解析後に論文作成判断用のPDF/HTML報告書と補足表を作成する",
+        help="解析後に解析結果評価用のPDF/HTML報告書と補足表を作成する",
     )
     parser.add_argument(
         "--report-title",
@@ -414,7 +414,7 @@ def _apply_preset(args: argparse.Namespace, explicit_options: set) -> None:
         label = "modern horse" if is_modern else "ancient horse"
         if args.preset == "ancient-transversion-report":
             label = "ancient horse transversion-only"
-        args.report_title = "%s 論文作成判断レポート" % label
+        args.report_title = "%s 解析結果評価レポート" % label
 
 
 class TqdmLoggingHandler(logging.StreamHandler):

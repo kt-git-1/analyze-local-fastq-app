@@ -351,7 +351,7 @@ def test_html_report_includes_toc_and_analysis_figures_heading(tmp_path):
 
     publication_report._write_html_report(
         path,
-        "ancient horse 論文作成判断レポート",
+        "ancient horse 解析結果評価レポート",
         "publishable_with_caution",
         "PCAに十分なsample/siteが残っています。",
         ["PCAに残ったサンプル数: 32"],
