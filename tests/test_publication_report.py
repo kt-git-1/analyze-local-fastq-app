@@ -346,7 +346,7 @@ def test_generate_report_figures_adds_single_pca_summary(monkeypatch, tmp_path):
 
 def test_html_report_includes_toc_and_analysis_figures_heading(tmp_path):
     report_dir = tmp_path / "report"
-    path = report_dir / "publication_report_ancient.html"
+    path = report_dir / "analysis_evaluation_ancient.html"
     report_dir.mkdir()
 
     publication_report._write_html_report(
@@ -377,9 +377,9 @@ def test_html_report_includes_toc_and_analysis_figures_heading(tmp_path):
 
 
 def test_report_stem_includes_project_name_safely():
-    assert publication_report._report_stem("ancient") == "publication_report_ancient"
-    assert publication_report._report_stem("modern horse") == "publication_report_modern_horse"
-    assert publication_report._report_stem("../ancient/report") == "publication_report_ancientreport"
+    assert publication_report._report_stem("ancient") == "analysis_evaluation_ancient"
+    assert publication_report._report_stem("modern horse") == "analysis_evaluation_modern_horse"
+    assert publication_report._report_stem("../ancient/report") == "analysis_evaluation_ancientreport"
 
 
 def test_pca_threshold_recommendations_from_matrix(tmp_path):
@@ -429,8 +429,8 @@ def test_pca_metrics_falls_back_to_qc_summary(tmp_path):
     assert metrics["data_type"] == "ancient"
 
 
-def test_publication_report_dashboard_text_is_japanese(tmp_path):
-    dashboard = publication_report.PublicationReportDashboard("ancient", tmp_path / "report", enabled=False)
+def test_analysis_evaluation_report_dashboard_text_is_japanese(tmp_path):
+    dashboard = publication_report.AnalysisEvaluationReportDashboard("ancient", tmp_path / "report", enabled=False)
 
     dashboard.start_step(2, "入力読み込み")
     dashboard.update_context(
@@ -441,11 +441,16 @@ def test_publication_report_dashboard_text_is_japanese(tmp_path):
 
     text = dashboard.render_text()
 
-    assert "publication report" in text
+    assert "analysis evaluation report" in text
     assert "段階" in text
     assert "入力      34 サンプル / PCA出力 あり" in text
     assert "判定      論文利用候補（注意付き）" in text
     assert "開始: 入力読み込み" in text
+
+
+def test_old_publication_report_names_remain_as_aliases():
+    assert publication_report.PublicationReportDashboard is publication_report.AnalysisEvaluationReportDashboard
+    assert publication_report.generate_publication_report is publication_report.generate_analysis_evaluation_report
 
 
 def test_generate_report_figures_uses_english_plot_labels_without_japanese_font(monkeypatch, tmp_path):

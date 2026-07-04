@@ -143,7 +143,7 @@ def _safe_filename_part(value: object, fallback: str = "project") -> str:
 
 
 def _report_stem(project: object) -> str:
-    return "publication_report_%s" % _safe_filename_part(project)
+    return "analysis_evaluation_%s" % _safe_filename_part(project)
 
 
 @dataclass
@@ -206,8 +206,8 @@ def _shorten_middle(text: str, max_width: int) -> str:
     return text[:left] + "..." + text[-right:]
 
 
-class PublicationReportDashboard:
-    """publication report 用の固定表示ダッシュボード。"""
+class AnalysisEvaluationReportDashboard:
+    """analysis evaluation report 用の固定表示ダッシュボード。"""
 
     def __init__(
         self,
@@ -236,7 +236,7 @@ class PublicationReportDashboard:
         if self.enabled:
             self._heartbeat_thread = threading.Thread(
                 target=self._heartbeat,
-                name="publication-report-dashboard-heartbeat",
+                name="analysis-evaluation-report-dashboard-heartbeat",
                 daemon=True,
             )
             self._heartbeat_thread.start()
@@ -280,13 +280,13 @@ class PublicationReportDashboard:
             self.step_index = self.total_steps
             self.step_name = "完了"
             self.recommendation = _display_value(recommendation)
-            self._add_event_unlocked("publication report 完了")
+            self._add_event_unlocked("analysis evaluation report 完了")
             self._render_unlocked(force=True)
 
     def fail(self) -> None:
         with self._lock:
             self.recommendation = "失敗"
-            self._add_event_unlocked("publication report 失敗")
+            self._add_event_unlocked("analysis evaluation report 失敗")
             self._render_unlocked(force=True)
 
     def render_text(self) -> str:
@@ -303,7 +303,7 @@ class PublicationReportDashboard:
         percent = int(round(self.step_index / self.total_steps * 100)) if self.total_steps else 0
         event_lines = self.events or ["-"]
         lines = [
-            "publication report",
+            "analysis evaluation report",
             "",
             "段階      %s  %3d%%  %d/%d  %s"
             % (
@@ -1041,11 +1041,11 @@ def _require_report_dependencies() -> Tuple[object, object, bool]:
         import matplotlib.pyplot as plt
         supports_japanese = _configure_matplotlib_fonts(matplotlib)
     except ImportError as exc:
-        raise RuntimeError("publication report には matplotlib が必要です。conda/pipで matplotlib を入れてください。") from exc
+        raise RuntimeError("analysis evaluation report には matplotlib が必要です。conda/pipで matplotlib を入れてください。") from exc
     try:
         from weasyprint import HTML
     except ImportError as exc:
-        raise RuntimeError("publication report には weasyprint が必要です。conda/pipで weasyprint を入れてください。") from exc
+        raise RuntimeError("analysis evaluation report には weasyprint が必要です。conda/pipで weasyprint を入れてください。") from exc
     return plt, HTML, supports_japanese
 
 
@@ -1609,7 +1609,7 @@ def _threshold_text(threshold_rows: List[Dict[str, object]]) -> List[str]:
     return lines
 
 
-def generate_publication_report(config, title: Optional[str] = None, progress_enabled: bool = True) -> Dict[str, Path]:
+def generate_analysis_evaluation_report(config, title: Optional[str] = None, progress_enabled: bool = True) -> Dict[str, Path]:
     project = getattr(config, "project_accession", "project")
     title = title or "%s 解析結果評価レポート" % project
     results_dir = Path(config.results_dir)
@@ -1622,16 +1622,16 @@ def generate_publication_report(config, title: Optional[str] = None, progress_en
         supplements_dir=report_dir / "supplements",
         html=report_dir / ("%s.html" % report_stem),
         pdf=report_dir / ("%s.pdf" % report_stem),
-        summary=report_dir / "publication_summary.tsv",
+        summary=report_dir / "analysis_evaluation_summary.tsv",
         sample_qc=report_dir / "supplements" / "sample_publication_qc.tsv",
         pca_interpretation=report_dir / "supplements" / "pca_interpretation.tsv",
         pca_threshold_recommendations=report_dir / "supplements" / "pca_threshold_recommendations.tsv",
         pca_removed_samples=report_dir / "supplements" / "pca_removed_samples.tsv",
         qc_outliers=report_dir / "supplements" / "qc_outlier_samples.tsv",
         figure_captions=report_dir / "figure_captions.tsv",
-        manuscript_text=report_dir / "publication_text_draft.md",
+        manuscript_text=report_dir / "analysis_evaluation_text_draft.md",
     )
-    dashboard = PublicationReportDashboard(project, paths.report_dir, enabled=progress_enabled)
+    dashboard = AnalysisEvaluationReportDashboard(project, paths.report_dir, enabled=progress_enabled)
     try:
         dashboard.start_step(1, "依存関係確認")
         plt, HTML, supports_japanese = _require_report_dependencies()
@@ -1736,7 +1736,7 @@ def generate_publication_report(config, title: Optional[str] = None, progress_en
         HTML(filename=str(paths.html), base_url=str(paths.report_dir)).write_pdf(str(paths.pdf))
         dashboard.update_context(output=paths.pdf)
         dashboard.finish(status)
-        logger.info("publication report を出力しました: %s", paths.pdf)
+        logger.info("analysis evaluation report を出力しました: %s", paths.pdf)
         return {
             "pdf": paths.pdf,
             "html": paths.html,
@@ -1754,3 +1754,8 @@ def generate_publication_report(config, title: Optional[str] = None, progress_en
         raise
     finally:
         dashboard.close()
+
+
+# Backward-compatible aliases for older callers/tests/imports.
+PublicationReportDashboard = AnalysisEvaluationReportDashboard
+generate_publication_report = generate_analysis_evaluation_report

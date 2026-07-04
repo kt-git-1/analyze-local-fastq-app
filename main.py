@@ -31,7 +31,7 @@ from modules.analyzers import (
     HaplotypeCaller,
 )
 from modules.cohort_pca import run_cohort_pca
-from modules.publication_report import generate_publication_report
+from modules.publication_report import generate_analysis_evaluation_report
 
 logger = logging.getLogger(__name__)
 
@@ -1113,18 +1113,18 @@ def main() -> None:
     report_outputs = {}
     if getattr(args, "make_report", False):
         try:
-            logger.info("publication report stage を開始します。")
+            logger.info("analysis evaluation report stage を開始します。")
             if progress_enabled:
                 _set_stream_log_level(logging.WARNING)
-            report_outputs = generate_publication_report(
+            report_outputs = generate_analysis_evaluation_report(
                 config,
                 title=getattr(args, "report_title", None),
                 progress_enabled=progress_enabled,
             )
-            logger.info("publication report PDF: %s", report_outputs["pdf"])
-            logger.info("publication report summary: %s", report_outputs["summary"])
+            logger.info("analysis evaluation report PDF: %s", report_outputs["pdf"])
+            logger.info("analysis evaluation report summary: %s", report_outputs["summary"])
         except Exception:
-            logger.exception("publication report stage に失敗しました")
+            logger.exception("analysis evaluation report stage に失敗しました")
             sys.exit(1)
         finally:
             if progress_enabled:
