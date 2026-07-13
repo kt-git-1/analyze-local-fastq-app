@@ -824,6 +824,8 @@ data/
 | `report/supplements/pca_removed_samples.tsv` | PCAから除外されたsampleと除外理由。PDF本文にも要約表示 |
 | `report/supplements/qc_outlier_samples.tsv` | 低coverageまたは高PCA欠損率の注意sample。PDF本文にも要約表示 |
 
+`ancient-transversion-report` のように通常PCAを作らずtransversion-only PCAだけを実行した場合、レポートは `cohort/transversion_only/` の完了済みPCAを総合判定、採用sample/site数、欠損率、除外sampleの評価対象として使用します。PDFには評価対象が `transversion-only PCA` と明記され、通常PCAがないことだけを理由に「品質評価のみ」や「PCA採用0」とは判定しません。
+
 PCA stageでは、`PC1/PC2`, `PC1/PC3`, `PC1/PC4`, `PC2/PC3`, `PC2/PC4`, `PC3/PC4` のPNG/PDFを `pca/plots/` に自動出力します。`matplotlib` がない環境ではPCA本体は継続し、plotだけスキップします。
 
 自動生成されるPCA散布図は、sample名prefixで色分けし、群ごとの重心を `X` で表示します。`sample_qc_summary.tsv` と `pca_sample_missingness.tsv` がある場合は、点サイズにcoverage、赤枠に高PCA欠損率を反映し、低coverageまたは高欠損のsampleだけラベル表示します。既存plotがある場合は再利用されるため、図だけ更新したい場合は `--force` 付きでPCA stageを再実行してください。

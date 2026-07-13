@@ -315,6 +315,26 @@ def test_figure_html_marks_pca_summary_as_full_width(tmp_path):
     assert '<figure class="pca-summary">' in html
 
 
+def test_figure_html_marks_transversion_pca_as_full_width(tmp_path):
+    report_dir = tmp_path / "report"
+    figures_dir = report_dir / "figures"
+    figures_dir.mkdir(parents=True)
+    (figures_dir / "transversion.png").write_bytes(b"png")
+
+    html = publication_report._figure_html(
+        [
+            {
+                "figure": "transversion-only PCA",
+                "file": str(figures_dir / "transversion.png"),
+                "caption": "古DNA damageの影響を抑えたPCA",
+            }
+        ],
+        report_dir,
+    )
+
+    assert '<figure class="pca-summary">' in html
+
+
 def test_generate_report_figures_adds_single_pca_summary(monkeypatch, tmp_path):
     cohort_dir = tmp_path / "cohort"
     source_dir = cohort_dir / "pca" / "plots"
@@ -427,6 +447,72 @@ def test_pca_metrics_falls_back_to_qc_summary(tmp_path):
     assert metrics["kept_sites"] == 24956
     assert metrics["ld_pruned_sites"] == 3947
     assert metrics["data_type"] == "ancient"
+
+
+def test_primary_pca_context_uses_completed_transversion_analysis_when_standard_is_missing(tmp_path):
+    cohort = tmp_path / "cohort"
+    transversion = cohort / "transversion_only"
+    (transversion / "pca").mkdir(parents=True)
+    (cohort / "pca_qc_summary.tsv").write_text(
+        "metric\tvalue\n"
+        "data_type\tancient\n"
+    )
+    (transversion / "pca_qc_summary.tsv").write_text(
+        "metric\tvalue\n"
+        "data_type\tancient\n"
+        "kept_samples\t13\n"
+        "kept_sites\t30475\n"
+        "ld_pruned_sites\t3969\n"
+    )
+    (transversion / "pca" / "pca_variance.tsv").write_text(
+        "component\texplained_variance\n"
+        "PC1\t0.1106\n"
+    )
+
+    primary_dir, metrics = publication_report._primary_pca_context(cohort)
+
+    assert primary_dir == transversion
+    assert metrics["analysis_variant"] == "transversion_only"
+    assert metrics["has_pca"] is True
+    assert metrics["kept_samples"] == 13
+    assert metrics["kept_sites"] == 30475
+    assert metrics["ld_pruned_sites"] == 3969
+
+
+def test_transversion_primary_pca_produces_pca_verdict_instead_of_qc_only():
+    status, conclusion, reasons = publication_report._recommendation(
+        {"done_count": 14, "median_coverage": 5.955},
+        {
+            "data_type": "ancient",
+            "analysis_variant": "transversion_only",
+            "has_pca": True,
+            "kept_samples": 13,
+            "kept_sites": 30475,
+            "ld_pruned_sites": 3969,
+        },
+    )
+
+    assert status == "publishable_with_caution"
+    assert "transversion-only PCA" in conclusion
+    assert "cohort PCA/MDS出力が見つかりません。" not in reasons
+    assert "評価対象PCA: transversion-only PCA（通常PCA出力なし）" in reasons
+
+
+def test_transversion_stability_explains_missing_standard_is_not_transversion_failure(tmp_path):
+    cohort = tmp_path / "cohort"
+    transversion = cohort / "transversion_only"
+    (transversion / "pca").mkdir(parents=True)
+    (transversion / "pca" / "pca_scores.tsv").write_text(
+        "sample\tPC1\tPC2\n"
+        "S1\t1\t1\n"
+        "S2\t2\t2\n"
+        "S3\t3\t3\n"
+    )
+
+    stability = publication_report._transversion_score_stability(cohort, transversion)
+
+    assert stability["judgement"] == "missing_data"
+    assert "transversion-only PCA自体の失敗を意味しません" in stability["interpretation"]
 
 
 def test_analysis_evaluation_report_dashboard_text_is_japanese(tmp_path):

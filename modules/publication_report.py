@@ -40,6 +40,8 @@ STATUS_LABELS = {
     "tighten": "厳しくできる",
     "insufficient": "不足",
     "missing_data": "データ不足",
+    "standard": "通常PCA",
+    "transversion_only": "transversion-only PCA",
     "true": "はい",
     "false": "いいえ",
     "stable": "安定",
@@ -81,6 +83,7 @@ COLUMN_LABELS = {
 
 
 METRIC_LABELS = {
+    "pca_analysis_basis": "PCA評価対象",
     "successful_samples": "成功サンプル数",
     "median_coverage": "coverage中央値",
     "pca_kept_samples": "PCA採用サンプル数",
@@ -501,6 +504,27 @@ def _pca_metrics(cohort_dir: Path) -> Dict[str, object]:
     return metrics
 
 
+def _primary_pca_context(cohort_dir: Path) -> Tuple[Path, Dict[str, object]]:
+    """Return the completed PCA analysis that should drive the report verdict.
+
+    Standard PCA remains the default when it is complete. For ancient DNA,
+    however, a completed transversion-only analysis is a valid primary result
+    when the standard output is absent; treating that case as "PCA missing"
+    makes the headline verdict and all sample-level PCA fields misleading.
+    """
+    standard = _pca_metrics(cohort_dir)
+    standard["analysis_variant"] = "standard"
+    if standard.get("has_pca") or standard.get("data_type") == "modern":
+        return cohort_dir, standard
+
+    transversion_dir = cohort_dir / "transversion_only"
+    transversion = _pca_metrics(transversion_dir)
+    if transversion.get("has_pca"):
+        transversion["analysis_variant"] = "transversion_only"
+        return transversion_dir, transversion
+    return cohort_dir, standard
+
+
 def _read_pca_score_map(path: Path) -> Dict[str, Dict[str, float]]:
     rows = _read_tsv(path)
     output: Dict[str, Dict[str, float]] = {}
@@ -546,7 +570,13 @@ def _transversion_score_stability(cohort_dir: Path, transversion_dir: Path) -> D
     pc1 = output.get("pc1_correlation")
     pc2 = output.get("pc2_correlation")
     correlations = [value for value in (pc1, pc2) if isinstance(value, float)]
-    if not correlations:
+    if not standard_scores and transversion_scores:
+        output["judgement"] = "missing_data"
+        output["interpretation"] = (
+            "通常PCA出力がないため座標比較はできません。"
+            "これはtransversion-only PCA自体の失敗を意味しません。"
+        )
+    elif not correlations:
         output["judgement"] = "missing_data"
         output["interpretation"] = "共有サンプルのPCA座標が不足しているため、通常PCAとの安定性は判定できません。"
     elif min(correlations) >= 0.70:
@@ -857,6 +887,8 @@ def _recommendation(sample_metrics: Dict[str, object], pca_metrics: Dict[str, ob
     ld_sites = int(pca_metrics.get("ld_pruned_sites") or 0)
     median_missing = pca_metrics.get("median_missing_rate")
     has_pca = bool(pca_metrics.get("has_pca"))
+    analysis_variant = str(pca_metrics.get("analysis_variant") or "standard")
+    pca_label = "transversion-only PCA" if analysis_variant == "transversion_only" else "PCA"
     reasons: List[str] = []
 
     if done == 0:
@@ -888,14 +920,16 @@ def _recommendation(sample_metrics: Dict[str, object], pca_metrics: Dict[str, ob
         reasons.append("現代馬評価ではdamage指標より、coverage、mapping率、duplicate率、PCA欠損率、外れ値、metadata整合性を重視します。")
     elif kept_samples >= 10 and kept_sites >= 10000 and ld_sites >= 1000:
         status = "publishable_with_caution"
-        conclusion = "PCAに十分なsample/siteが残っており、論文用の予備的な集団遺伝学的結果として使用できます。"
+        conclusion = "%sに十分なsample/siteが残っており、論文用の予備的な集団遺伝学的結果として使用できます。" % pca_label
     elif kept_samples >= 3 and kept_sites >= 1000:
         status = "exploratory_only"
-        conclusion = "PCAは可能ですが、サンプル数またはsite数が限定的なため、探索的結果として扱うべきです。"
+        conclusion = "%sは可能ですが、サンプル数またはsite数が限定的なため、探索的結果として扱うべきです。" % pca_label
     else:
         status = "not_recommended"
-        conclusion = "PCAに残ったsample/siteが少なく、現状のまま論文で集団遺伝学的主張を行うのは弱いです。"
+        conclusion = "%sに残ったsample/siteが少なく、現状のまま論文で集団遺伝学的主張を行うのは弱いです。" % pca_label
 
+    if analysis_variant == "transversion_only":
+        reasons.append("評価対象PCA: transversion-only PCA（通常PCA出力なし）")
     reasons.append("PCAに残ったサンプル数: %d" % kept_samples)
     reasons.append("PCAに残ったsite数: %d" % kept_sites)
     reasons.append("LD pruning後のsite数: %d" % ld_sites)
@@ -1284,7 +1318,7 @@ def _figure_html(figures: List[Dict[str, str]], report_dir: Path) -> str:
         path = Path(item["file"])
         rel = path.relative_to(report_dir)
         figure_name = item.get("figure", "図")
-        if figure_name == "PCA summary":
+        if figure_name in ("PCA summary", "transversion-only PCA"):
             figure_class = "pca-summary"
         elif str(figure_name).startswith("pca_") or "PCA" in str(figure_name):
             figure_class = "pca-plot"
@@ -1328,14 +1362,17 @@ def _write_manuscript_text(
         "成功サンプルのカバレッジ中央値は%sXであった。" % _format_number(sample_metrics.get("median_coverage"), 4),
     ]
     if pca_metrics.get("has_pca"):
+        analysis_variant = str(pca_metrics.get("analysis_variant") or "standard")
+        pca_label = "transversion-only PCA" if analysis_variant == "transversion_only" else "cohort PCA/MDS"
         if pca_metrics.get("data_type") == "modern":
             lines.append(
                 "本レポートは現代馬用の評価として、古DNA damage認証ではなく、coverage、mapping率、duplicate率、PCA欠損率、外れ値、metadata整合性を中心に判断した。"
             )
         lines.extend(
             [
-                "cohort PCA/MDSでは、%dサンプル、%d siteがQC後に残り、LD pruning後のsite数は%dであった。"
+                "%sでは、%dサンプル、%d siteがQC後に残り、LD pruning後のsite数は%dであった。"
                 % (
+                    pca_label,
                     int(pca_metrics.get("kept_samples") or 0),
                     int(pca_metrics.get("kept_sites") or 0),
                     int(pca_metrics.get("ld_pruned_sites") or 0),
@@ -1511,6 +1548,11 @@ def _pca_interpretation_rows(sample_metrics: Dict[str, object], pca_metrics: Dic
             "interpretation": "古DNAでは低カバレッジでもPCA可能だが、欠損率と併せて判断する",
         },
         {
+            "metric": "pca_analysis_basis",
+            "value": pca_metrics.get("analysis_variant", "standard"),
+            "interpretation": "総合判定、採用サンプル数、採用site数、欠損率の算出に使用したPCA出力",
+        },
+        {
             "metric": "pca_kept_samples",
             "value": int(pca_metrics.get("kept_samples") or 0),
             "interpretation": "PCA行列QC後に残ったサンプル数",
@@ -1641,8 +1683,8 @@ def generate_analysis_evaluation_report(config, title: Optional[str] = None, pro
 
         dashboard.start_step(2, "入力読み込み")
         sample_rows = _read_tsv(results_dir / "sample_qc_summary.tsv")
-        missingness_rows = _read_tsv(cohort_dir / "pca_sample_missingness.tsv")
-        pca_metrics = _pca_metrics(cohort_dir)
+        primary_pca_dir, pca_metrics = _primary_pca_context(cohort_dir)
+        missingness_rows = _read_tsv(primary_pca_dir / "pca_sample_missingness.tsv")
         dashboard.update_context(sample_count=len(sample_rows), pca_available=bool(pca_metrics.get("has_pca")))
 
         dashboard.start_step(3, "品質・PCA評価")
@@ -1651,8 +1693,8 @@ def generate_analysis_evaluation_report(config, title: Optional[str] = None, pro
         sample_publication_rows = _build_sample_publication_rows(sample_rows, missingness_rows, results_dir)
         pca_interpretation_rows = _pca_interpretation_rows(sample_metrics, pca_metrics)
         pca_interpretation_rows.extend(_transversion_comparison(cohort_dir))
-        threshold_rows = _pca_threshold_recommendations(cohort_dir, pca_metrics)
-        removed_sample_rows = _pca_removed_sample_rows(cohort_dir)
+        threshold_rows = _pca_threshold_recommendations(primary_pca_dir, pca_metrics)
+        removed_sample_rows = _pca_removed_sample_rows(primary_pca_dir)
         qc_outlier_rows = _qc_outlier_rows(sample_publication_rows)
         dashboard.update_context(sample_count=int(sample_metrics.get("done_count") or len(sample_rows)), recommendation=status)
 
@@ -1674,6 +1716,7 @@ def generate_analysis_evaluation_report(config, title: Optional[str] = None, pro
             {"metric": "conclusion", "value": conclusion},
             {"metric": "successful_samples", "value": sample_metrics.get("done_count", 0)},
             {"metric": "median_coverage", "value": _format_number(sample_metrics.get("median_coverage"), 4)},
+            {"metric": "pca_analysis_basis", "value": pca_metrics.get("analysis_variant", "standard")},
             {"metric": "pca_kept_samples", "value": pca_metrics.get("kept_samples", 0)},
             {"metric": "pca_kept_sites", "value": pca_metrics.get("kept_sites", 0)},
             {"metric": "ld_pruned_sites", "value": pca_metrics.get("ld_pruned_sites", 0)},
